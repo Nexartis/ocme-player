@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ocme-embed-edge",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-04-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "vars": {
+    "EMBED_CANONICAL_ORIGIN": "https://embed.ocmeco.org",
+    "BOOTSTRAP_UPSTREAM_ORIGIN": "https://ocmeco.org",
+    "REGISTRY_UPSTREAM_ORIGIN": "https://prod.ocmeregistry.com"
+  }
+}

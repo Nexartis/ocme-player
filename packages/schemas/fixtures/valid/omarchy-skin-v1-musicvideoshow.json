@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "id": "musicvideoshow",
+  "name": "MusicVideoShow · MVS",
+  "subtitle": "Flagship OCME Showrunner · musicvideoshow.ai",
+  "author": "AI Music Video Show",
+  "palette": {
+    "light": false,
+    "background": "#06050b",
+    "foreground": "#f4f3f7",
+    "accent": "#8b5cf6",
+    "secondary": "#06b6d4",
+    "muted": "#a7a6b2",
+    "red": "#f43f5e",
+    "green": "#10b981",
+    "yellow": "#d97706",
+    "blue": "#3b82f6",
+    "magenta": "#a855f7",
+    "cyan": "#06b6d4",
+    "chassis": "#06050b",
+    "railBg": "#08070d",
+    "panelBg": "#0b0a12",
+    "surfaceHover": "#11101a",
+    "surfacePressed": "#1a1826",
+    "borderPanel": "#1b1924",
+    "borderIdle": "#2a2736",
+    "inkTitle": "#e8e7ed",
+    "inkMeta": "#62616d",
+    "inkDomain": "#514e5e",
+    "accentBright": "#a855f7",
+    "accentDeep": "#7c3aed"
+  },
+  "typography": {
+    "displayFamily": "Poppins",
+    "bodyFamily": "Poppins",
+    "monoFamily": "JetBrains Mono",
+    "heroHeadline": "AI Music Video Show",
+    "heroTagline": "Open Commercial Media Ecosystem · musicvideoshow.ai · 24/7 creator broadcasts"
+  },
+  "defaultPlayback": {
+    "channelId": "mvc-live"
+  }
+}

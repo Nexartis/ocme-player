@@ -1,0 +1,16 @@
+#!/usr/bin/env node
+import esbuild from 'esbuild';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+await esbuild.build({
+  entryPoints: [resolve(ROOT, 'dist/runtime.js')],
+  outfile: resolve(ROOT, 'dist/runtime.js'),
+  allowOverwrite: true,
+  bundle: true,
+  minify: true,
+  format: 'esm',
+  target: 'es2022'
+});

@@ -1,0 +1,40 @@
+{
+  "name": "@ocme/player-schemas",
+  "version": "0.1.0-beta.1",
+  "description": "Canonical MIT schemas, SSRF validators, perceptual contrast clamping, and JSON Schema Draft 2020-12 contracts for OCME Portable Player",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime.d.ts",
+      "import": "./dist/runtime.js"
+    },
+    "./embed-message": {
+      "types": "./dist/embed-message.d.ts",
+      "import": "./dist/embed-message.js"
+    },
+    "./skins": {
+      "types": "./dist/skins-presets.d.ts",
+      "import": "./dist/skins-presets.js"
+    },
+    "./telemetry": {
+      "types": "./dist/telemetry.d.ts",
+      "import": "./dist/telemetry.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/bundle-runtime.mjs",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "generate:schemas": "node scripts/generate-json-schemas.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^3.25.76"
+  }
+}

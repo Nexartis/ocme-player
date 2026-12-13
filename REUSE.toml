@@ -1,0 +1,6 @@
+version = 1
+
+[[annotations]]
+path = "**"
+SPDX-FileCopyrightText = "2026 Open Commercial Media Ecosystem Contributors"
+SPDX-License-Identifier = "MIT"

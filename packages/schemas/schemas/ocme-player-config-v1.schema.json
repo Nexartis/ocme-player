@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "autoplayPolicy": {
+      "type": "string",
+      "enum": [
+        "user-gesture",
+        "muted-autoplay",
+        "audible-fallback-muted"
+      ]
+    },
+    "defaultSkinId": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{2,48}$"
+    },
+    "allowedEmbedOrigins": {
+      "maxItems": 128,
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "killSwitch": {
+      "type": "object",
+      "properties": {
+        "global": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "disabledChannels": {
+          "maxItems": 128,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "disabledWorks": {
+          "maxItems": 256,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 256
+          }
+        },
+        "blockedEmbedOrigins": {
+          "maxItems": 128,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "global"
+      ],
+      "additionalProperties": false
+    },
+    "features": {
+      "type": "object",
+      "properties": {
+        "channelSwitcher": {
+          "type": "boolean"
+        },
+        "pip": {
+          "type": "boolean"
+        },
+        "airplay": {
+          "type": "boolean"
+        },
+        "provenanceDrawer": {
+          "type": "boolean"
+        },
+        "statsHud": {
+          "type": "boolean"
+        },
+        "commandPalette": {
+          "type": "boolean"
+        },
+        "webmcp": {
+          "type": "string",
+          "enum": [
+            "off",
+            "readonly",
+            "transport"
+          ]
+        }
+      },
+      "required": [
+        "channelSwitcher",
+        "pip",
+        "airplay",
+        "provenanceDrawer",
+        "statsHud",
+        "commandPalette",
+        "webmcp"
+      ],
+      "additionalProperties": false
+    },
+    "hlsOverrides": {
+      "type": "object",
+      "properties": {
+        "liveSyncDurationCount": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 8
+        },
+        "liveMaxLatencyDurationCount": {
+          "type": "integer",
+          "minimum": 4,
+          "maximum": 16
+        },
+        "maxBufferLength": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 60
+        },
+        "maxMaxBufferLength": {
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 120
+        },
+        "backBufferLength": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 90
+        },
+        "capLevelToPlayerSize": {
+          "type": "boolean"
+        },
+        "abrEwmaDefaultEstimate": {
+          "type": "integer",
+          "minimum": 250000,
+          "maximum": 15000000
+        }
+      },
+      "additionalProperties": false
+    },
+    "telemetryEndpoint": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "autoplayPolicy",
+    "defaultSkinId",
+    "allowedEmbedOrigins",
+    "killSwitch",
+    "features",
+    "hlsOverrides",
+    "telemetryEndpoint"
+  ],
+  "additionalProperties": false
+}

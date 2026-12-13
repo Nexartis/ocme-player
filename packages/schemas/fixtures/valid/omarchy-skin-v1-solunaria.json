@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "id": "solunaria",
+  "name": "Solunaria · Anunnaki Archive",
+  "subtitle": "Sevenfold Citadel · Star of Inanna · Gaia-BH21 Observatory",
+  "author": "Solunaria / Anunnaki Universe",
+  "palette": {
+    "light": false,
+    "background": "#080a0e",
+    "foreground": "#f2ead9",
+    "accent": "#d4a84b",
+    "secondary": "#2fa89c",
+    "muted": "#9a9382",
+    "red": "#d95b5b",
+    "green": "#2fa89c",
+    "yellow": "#e8c068",
+    "blue": "#2c5ea8",
+    "magenta": "#c84b8a",
+    "cyan": "#2fa89c",
+    "chassis": "#080a0e",
+    "railBg": "#0a0d12",
+    "panelBg": "#0f1218",
+    "surfaceHover": "#161b24",
+    "surfacePressed": "#1e2430",
+    "borderPanel": "#212733",
+    "borderIdle": "#313a4a",
+    "inkTitle": "#e6decb",
+    "inkMeta": "#62616d",
+    "inkDomain": "#514e5e",
+    "accentBright": "#2fa89c",
+    "accentDeep": "#b88c32"
+  },
+  "typography": {
+    "displayFamily": "Poppins",
+    "bodyFamily": "Poppins",
+    "monoFamily": "JetBrains Mono",
+    "heroHeadline": "Solunaria Observatory",
+    "heroTagline": "Sharru Citadel · House Inanna · Eridu deep-archive broadcasts"
+  },
+  "defaultPlayback": {
+    "channelId": "smart-late-80s-industrial-goth-classics",
+    "durationSec": 372
+  }
+}

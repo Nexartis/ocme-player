@@ -1,0 +1,276 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "number",
+      "const": 2
+    },
+    "sourceKind": {
+      "type": "string",
+      "enum": [
+        "local-package",
+        "remote-https"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{2,48}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "subtitle": {
+      "type": "string",
+      "maxLength": 140
+    },
+    "author": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "core": {
+      "type": "object",
+      "properties": {
+        "palette": {
+          "type": "object",
+          "properties": {
+            "light": {
+              "type": "boolean"
+            },
+            "background": {
+              "type": "string"
+            },
+            "foreground": {
+              "type": "string"
+            },
+            "accent": {
+              "type": "string"
+            },
+            "secondary": {
+              "type": "string"
+            },
+            "muted": {
+              "type": "string"
+            },
+            "red": {
+              "type": "string"
+            },
+            "green": {
+              "type": "string"
+            },
+            "yellow": {
+              "type": "string"
+            },
+            "blue": {
+              "type": "string"
+            },
+            "magenta": {
+              "type": "string"
+            },
+            "cyan": {
+              "type": "string"
+            },
+            "chassis": {
+              "type": "string"
+            },
+            "railBg": {
+              "type": "string"
+            },
+            "panelBg": {
+              "type": "string"
+            },
+            "surfaceHover": {
+              "type": "string"
+            },
+            "surfacePressed": {
+              "type": "string"
+            },
+            "borderPanel": {
+              "type": "string"
+            },
+            "borderIdle": {
+              "type": "string"
+            },
+            "inkTitle": {
+              "type": "string"
+            },
+            "inkMeta": {
+              "type": "string"
+            },
+            "inkDomain": {
+              "type": "string"
+            },
+            "accentBright": {
+              "type": "string"
+            },
+            "accentDeep": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "light",
+            "background",
+            "foreground",
+            "accent",
+            "secondary",
+            "muted",
+            "red",
+            "green",
+            "yellow",
+            "blue",
+            "magenta",
+            "cyan",
+            "chassis",
+            "railBg",
+            "panelBg",
+            "surfaceHover",
+            "surfacePressed",
+            "borderPanel",
+            "borderIdle",
+            "inkTitle",
+            "inkMeta",
+            "inkDomain",
+            "accentBright",
+            "accentDeep"
+          ],
+          "additionalProperties": false
+        },
+        "typography": {
+          "type": "object",
+          "properties": {
+            "displayFamily": {
+              "type": "string",
+              "enum": [
+                "Inter",
+                "Poppins",
+                "JetBrains Mono",
+                "Space Grotesk",
+                "system-ui",
+                "ui-monospace"
+              ]
+            },
+            "bodyFamily": {
+              "type": "string",
+              "enum": [
+                "Inter",
+                "Poppins",
+                "JetBrains Mono",
+                "Space Grotesk",
+                "system-ui",
+                "ui-monospace"
+              ]
+            },
+            "monoFamily": {
+              "type": "string",
+              "enum": [
+                "Inter",
+                "Poppins",
+                "JetBrains Mono",
+                "Space Grotesk",
+                "system-ui",
+                "ui-monospace"
+              ]
+            }
+          },
+          "required": [
+            "displayFamily",
+            "bodyFamily",
+            "monoFamily"
+          ],
+          "additionalProperties": false
+        },
+        "radii": {
+          "type": "object",
+          "properties": {
+            "panelPx": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 28
+            },
+            "capsulePx": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 999
+            },
+            "buttonPx": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 24
+            }
+          },
+          "required": [
+            "panelPx",
+            "capsulePx",
+            "buttonPx"
+          ],
+          "additionalProperties": false
+        },
+        "glass": {
+          "type": "object",
+          "properties": {
+            "blurPx": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32
+            },
+            "saturatePct": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 220
+            },
+            "panelAlpha": {
+              "type": "number",
+              "minimum": 0.55,
+              "maximum": 0.98
+            },
+            "specularRimAlpha": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.45
+            }
+          },
+          "required": [
+            "blurPx",
+            "saturatePct",
+            "panelAlpha",
+            "specularRimAlpha"
+          ],
+          "additionalProperties": false
+        },
+        "logoUrl": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "palette",
+        "typography",
+        "radii",
+        "glass"
+      ],
+      "additionalProperties": false
+    },
+    "extensions": {
+      "type": "object",
+      "properties": {
+        "omarchyDesktop": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "sourceKind",
+    "id",
+    "name",
+    "core"
+  ],
+  "additionalProperties": false
+}

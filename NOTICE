@@ -1,0 +1,12 @@
+OCME Portable Player (ocme-player)
+SPDX-License-Identifier: MIT
+
+This repository contains clean-room MIT-licensed schemas, playback core,
+Liquid Glass Web Component (<ocme-player>), Svelte 5 adapter, iframe embed SDK,
+and static edge shell for consuming public Open Commercial Media Ecosystem
+(OCME) broadcasts and media manifests.
+
+Third-party runtime dependencies are limited to permissively licensed open-source
+packages verified in CI (including hls.js under Apache-2.0, zod under MIT, and
+hono under MIT). No proprietary dependencies or internal registry credentials
+are permitted in this repository.

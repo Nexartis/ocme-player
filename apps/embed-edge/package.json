@@ -1,0 +1,24 @@
+{
+  "name": "@ocme/embed-edge",
+  "version": "0.1.0-beta.1",
+  "description": "Cookieless Cloudflare Worker embed edge (/ch, /w, /api/oembed, /api/v1/bootstrap, /api/v1/telemetry, /v1/player.js) and Interactive Switchboard Studio",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build-assets.mjs && tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.client.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ocme/player-core": "workspace:*",
+    "@ocme/player-embed-sdk": "workspace:*",
+    "@ocme/player-schemas": "workspace:*",
+    "@ocme/player-web": "workspace:*",
+    "hono": "^4.7.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250418.0",
+    "wrangler": "^4.14.0"
+  }
+}

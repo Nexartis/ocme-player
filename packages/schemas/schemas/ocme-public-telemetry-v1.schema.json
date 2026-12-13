@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "event": {
+      "type": "string",
+      "enum": [
+        "startup",
+        "rebuffer",
+        "stall",
+        "error",
+        "zap",
+        "heartbeat"
+      ]
+    },
+    "surfaceMode": {
+      "type": "string",
+      "enum": [
+        "cinema",
+        "hero-ambient",
+        "embed",
+        "mini-dock",
+        "audio-card"
+      ]
+    },
+    "targetType": {
+      "type": "string",
+      "enum": [
+        "channel",
+        "work"
+      ]
+    },
+    "targetId": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9._:-]{1,128}$"
+    },
+    "playerVersion": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9._-]{1,32}$"
+    },
+    "startupMs": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 120000
+    },
+    "rebufferCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000
+    },
+    "stalledMs": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 600000
+    },
+    "errorCategory": {
+      "type": "string",
+      "enum": [
+        "network",
+        "media",
+        "auth",
+        "manifest",
+        "ssrf",
+        "unknown"
+      ]
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "event",
+    "surfaceMode",
+    "targetType",
+    "targetId",
+    "playerVersion"
+  ],
+  "additionalProperties": false
+}

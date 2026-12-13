@@ -1,0 +1,27 @@
+{
+  "name": "@ocme/player-svelte",
+  "version": "0.1.0-beta.1",
+  "description": "SSR-safe Svelte 5 wrapper for <ocme-player> and <OcmeMiniPlayer>",
+  "license": "MIT",
+  "type": "module",
+  "svelte": "./dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "svelte": "./dist/index.js",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@ocme/player-core": "workspace:*",
+    "@ocme/player-schemas": "workspace:*",
+    "@ocme/player-web": "workspace:*"
+  },
+  "peerDependencies": {
+    "svelte": "^5.0.0"
+  }
+}

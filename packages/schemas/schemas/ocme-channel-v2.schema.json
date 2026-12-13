@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "shortName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "slug": {
+      "type": "string"
+    },
+    "tagline": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "channelNumber": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999
+    },
+    "displayNumber": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 24
+    },
+    "sortOrder": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "directoryVisibility": {
+      "type": "string",
+      "enum": [
+        "public",
+        "coming_soon",
+        "unlisted",
+        "hidden"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "url": {
+      "type": "string"
+    },
+    "publicOrigin": {
+      "type": "string"
+    },
+    "broadcasterDid": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "hlsUrl": {
+      "type": "string"
+    },
+    "hlsMasterUrl": {
+      "type": "string"
+    },
+    "nowPlayingUrl": {
+      "type": "string"
+    },
+    "tvGuideUrl": {
+      "type": "string"
+    },
+    "isFeatured": {
+      "type": "boolean"
+    },
+    "featuredRank": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "featuredBadge": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 40
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "branding": {
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "shortName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "isFeatured": {
+          "type": "boolean"
+        },
+        "featuredRank": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "featuredBadge": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 40
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "logoUrl": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "posterUrl": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "accentColor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "socialLinks": {
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "platform": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "platform",
+              "url"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "originAliases": {
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "placeholder": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "updatedAt": {
+      "type": "string",
+      "maxLength": 64
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "shortName",
+    "slug",
+    "tagline",
+    "channelNumber",
+    "displayNumber",
+    "sortOrder",
+    "directoryVisibility",
+    "url",
+    "publicOrigin",
+    "broadcasterDid",
+    "hlsUrl",
+    "hlsMasterUrl",
+    "nowPlayingUrl",
+    "tvGuideUrl",
+    "isFeatured",
+    "featuredRank",
+    "featuredBadge",
+    "branding",
+    "version"
+  ],
+  "additionalProperties": false
+}

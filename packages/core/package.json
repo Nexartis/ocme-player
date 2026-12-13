@@ -1,0 +1,24 @@
+{
+  "name": "@ocme/player-core",
+  "version": "0.1.0-beta.1",
+  "description": "Headless TypeScript playback engine, HLS live-edge recovery, single-decoder zap, EPG sync, and MediaSession lock for OCME Portable Player",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/bundle.mjs",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ocme/player-schemas": "workspace:*",
+    "hls.js": "^1.7.4"
+  }
+}

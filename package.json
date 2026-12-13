@@ -1,0 +1,30 @@
+{
+  "name": "ocme-player-monorepo",
+  "version": "0.1.0-beta.1",
+  "private": true,
+  "license": "MIT",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "generate:schemas": "pnpm --filter @ocme/player-schemas generate:schemas",
+    "build": "pnpm --filter @ocme/player-schemas build && pnpm --filter @ocme/player-core build && pnpm --filter @ocme/player-web build && pnpm --filter @ocme/player-svelte build && pnpm --filter @ocme/player-embed-sdk build && pnpm --filter @ocme/embed-edge build",
+    "check": "pnpm -r --if-present check",
+    "test": "pnpm --filter @ocme/player-schemas test && pnpm --filter @ocme/player-core test && pnpm --filter @ocme/player-web test && pnpm --filter @ocme/player-embed-sdk test && pnpm --filter @ocme/embed-edge test",
+    "test:ssr": "pnpm --filter @ocme/example-sveltekit-ssr-smoke test:ssr",
+    "test:e2e": "playwright test tests/e2e/player.spec.ts",
+    "test:e2e:live": "playwright test tests/e2e/live-smoke.spec.ts",
+    "check:firewall": "node scripts/check-mit-firewall.mjs",
+    "check:budgets": "node scripts/check-bundle-budgets.mjs",
+    "validate": "pnpm run generate:schemas && pnpm run build && pnpm run check && pnpm run test && pnpm run check:firewall && pnpm run check:budgets && pnpm run test:ssr && pnpm run test:e2e"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
+    "@playwright/test": "^1.52.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.2.6",
+    "vitest": "^3.1.2"
+  }
+}

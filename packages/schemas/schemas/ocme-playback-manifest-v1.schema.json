@@ -1,0 +1,309 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "live-channel",
+        "vod-wheel",
+        "creator-work"
+      ]
+    },
+    "authStrategy": {
+      "type": "string",
+      "enum": [
+        "public",
+        "omarchy-sentinel-session",
+        "cookie-session"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "live",
+        "vod",
+        "offline",
+        "coming_soon",
+        "preparing"
+      ]
+    },
+    "channelNumber": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 999
+    },
+    "slug": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "subtitle": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "sources": {
+      "maxItems": 16,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "hls",
+              "mp4",
+              "m4a",
+              "opus"
+            ]
+          },
+          "mimeType": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 48
+          }
+        },
+        "required": [
+          "url",
+          "type"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "posterUrl": {
+      "type": "string"
+    },
+    "prerollUrl": {
+      "type": "string"
+    },
+    "spriteVttUrl": {
+      "type": "string"
+    },
+    "captions": {
+      "maxItems": 16,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "src": {
+            "type": "string"
+          },
+          "srclang": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 16
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "default": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "src",
+          "srclang",
+          "label"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "peaksUrl": {
+      "type": "string"
+    },
+    "telemetryTrackUrl": {
+      "type": "string"
+    },
+    "telemetryFormat": {
+      "type": "string",
+      "enum": [
+        "ocme-telemetry/v1",
+        "ocme-telemetry-v1",
+        "gpx",
+        "gpmf"
+      ]
+    },
+    "publicMode": {
+      "type": "object",
+      "properties": {
+        "allowPip": {
+          "type": "boolean"
+        },
+        "disableDownload": {
+          "type": "boolean"
+        },
+        "disableStageClickToPlay": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "c2paVerificationState": {
+          "type": "string",
+          "enum": [
+            "verified_cryptographic",
+            "registry_attested",
+            "self_asserted_unverified",
+            "failed",
+            "none"
+          ]
+        },
+        "c2paSignerCn": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "c2paClaimGenerator": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "contentDid": {
+          "type": "string"
+        },
+        "playlistDid": {
+          "type": "string"
+        },
+        "broadcasterDid": {
+          "type": "string"
+        },
+        "showrunner": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "did": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "didVerified": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "creators": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "did": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string",
+                "maxLength": 48
+              },
+              "itemCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "splitState": {
+          "type": "string",
+          "enum": [
+            "complete",
+            "unallocated",
+            "dynamic"
+          ]
+        },
+        "splits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 48
+              },
+              "rightsSide": {
+                "type": "string",
+                "enum": [
+                  "master",
+                  "composition",
+                  "performance",
+                  "unclassified"
+                ]
+              },
+              "shareBps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "cubiUrl": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "role",
+              "shareBps"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "c2paVerificationState",
+        "creators",
+        "splitState"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "kind",
+    "authStrategy",
+    "status",
+    "title",
+    "sources",
+    "provenance"
+  ],
+  "additionalProperties": false
+}
