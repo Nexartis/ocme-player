@@ -103,8 +103,36 @@ describe('@ocme/player-core', () => {
 
     const mini = new OcmePlayerController({ mode: 'mini-dock', collapsed: true });
     expect(mini.getState().collapsed).toBe(true);
+    mini.setChannels([
+      {
+        id: 'ch1',
+        name: 'Channel One',
+        shortName: 'CH 01',
+        slug: 'ch-01',
+        tagline: 'Live',
+        channelNumber: 1,
+        displayNumber: 'CH 01',
+        sortOrder: 1,
+        directoryVisibility: 'public',
+        url: 'https://broadcastcubi.link',
+        publicOrigin: 'https://broadcastcubi.link',
+        broadcasterDid: 'did:webvh:prod.ocmeregistry.com:broadcaster:ch-01',
+        hlsUrl: 'https://broadcastcubi.link/api/hls/channel/master.m3u8',
+        hlsMasterUrl: 'https://broadcastcubi.link/api/hls/channel/master.m3u8',
+        nowPlayingUrl: 'https://broadcastcubi.link/api/broadcasts/schedule/weekly/now-playing',
+        tvGuideUrl: 'https://broadcastcubi.link/tv-guide',
+        isFeatured: true,
+        featuredRank: 1,
+        featuredBadge: null,
+        branding: {},
+        version: 2
+      }
+    ]);
+    // Still collapsed -> does not eagerly tune
+    expect(mini.getState().activeChannel).toBeNull();
     mini.setCollapsed(false);
     expect(mini.getState().collapsed).toBe(false);
+    expect(mini.getState().activeChannel?.slug).toBe('ch-01');
     expect(typeof mediaCoordinator.updatePosition).toBe('function');
     mini.dispose();
   });

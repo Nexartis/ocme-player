@@ -65,6 +65,7 @@
 
   $effect(() => {
     if (!el) return;
+    el.collapsed = collapsed;
     if (manifest !== undefined) el.manifest = manifest;
     if (config !== undefined) el.config = config;
     if (channels !== undefined) el.channels = channels;

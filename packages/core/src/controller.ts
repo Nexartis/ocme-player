@@ -318,11 +318,15 @@ export class OcmePlayerController {
   setCollapsed(collapsed: boolean): void {
     if (this.state.collapsed === collapsed) return;
     this.patch({ collapsed });
-    if (!collapsed && this.state.channels.length > 0 && !this.state.manifest) {
-      const slug =
-        this.preferredSlug ||
-        (this.state.channels.find(isPlayableChannel) ?? this.state.channels[0]!).slug;
-      void this.tuneChannel(slug);
+    if (!collapsed) {
+      if (this.state.channels.length > 0 && !this.state.manifest) {
+        const slug =
+          this.preferredSlug ||
+          (this.state.channels.find(isPlayableChannel) ?? this.state.channels[0]!).slug;
+        void this.tuneChannel(slug);
+      } else if (this.state.manifest && !this.state.isPlaying) {
+        this.play();
+      }
     }
   }
 

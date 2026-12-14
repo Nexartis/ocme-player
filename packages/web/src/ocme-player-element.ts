@@ -193,7 +193,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
     if (name === 'mode' && newVal) {
       this.controller.setMode(newVal as PlayerSurfaceMode);
     } else if (name === 'collapsed') {
-      this.controller.setCollapsed(newVal !== null && newVal !== 'false');
+      this.controller.setCollapsed(newVal !== null && newVal !== 'false' && newVal !== '0');
     } else if (name === 'skin' && newVal) {
       this.controller.setSkin(newVal);
     } else if (name === 'locale' && (newVal === 'en' || newVal === 'es')) {
@@ -230,9 +230,17 @@ export class OcmePlayerElement extends BaseHTMLElement {
     this.ensureController();
     this.controller!.setMode(val);
   }
-  set collapsed(val: boolean) {
+  set collapsed(val: boolean | string) {
+    const next =
+      typeof val === 'string'
+        ? val !== 'false' && val !== '0' && val !== ''
+        : Boolean(val);
     this.ensureController();
-    this.controller!.setCollapsed(Boolean(val));
+    this.controller!.setCollapsed(next);
+    const attrVal = next ? 'true' : 'false';
+    if (this.getAttribute('collapsed') !== attrVal) {
+      this.setAttribute('collapsed', attrVal);
+    }
   }
   get collapsed(): boolean {
     return this.controller?.getState().collapsed ?? false;
@@ -1222,6 +1230,12 @@ export class OcmePlayerElement extends BaseHTMLElement {
     this.stageEl.classList.toggle('is-fullscreen', s.isFullscreen);
     this.stageEl.classList.toggle('is-casting', s.castState === 'connected');
     this.stageEl.classList.toggle('is-collapsed', s.mode === 'mini-dock' && s.collapsed);
+    if (s.mode === 'mini-dock') {
+      const attrVal = s.collapsed ? 'true' : 'false';
+      if (this.getAttribute('collapsed') !== attrVal) {
+        this.setAttribute('collapsed', attrVal);
+      }
+    }
     this.stageEl.classList.toggle('mini-hidden', s.mode === 'mini-dock' && this.miniDismissed);
 
     // Zap canvas clears on playing

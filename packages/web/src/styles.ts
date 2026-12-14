@@ -1160,22 +1160,43 @@ export const BASE_PLAYER_CSS = `
 }
 
 /* Pure @container ocme-stage responsiveness */
-@container ocme-stage (max-width: 480px) {
-  .volume-slider, .btn-label, .desktop-only, [data-act="fit"] {
-    display: none;
+@container ocme-stage (max-width: 520px) {
+  .hud {
+    padding: 6px 8px;
   }
-  .bottom-capsule {
-    padding: 8px 10px;
+  .top-whisper {
+    min-height: 30px;
+    gap: 6px;
+  }
+  .whisper-pill {
+    max-width: 58cqi;
+    min-height: 28px;
+    padding: 3px 8px;
+    gap: 5px;
+    font-size: 11px;
+  }
+  .hud .btn {
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0 7px;
   }
   .controls-left, .controls-right {
     gap: 2px;
   }
-  .btn {
-    padding: 0 6px;
+  .bottom-capsule {
+    padding: 6px 10px;
+    gap: 4px;
   }
-  .whisper-pill {
-    max-width: 58cqi;
-    padding: 4px 8px;
+  .now-sub {
+    display: none;
+  }
+  .tap-unmute {
+    min-height: 32px;
+    padding: 0 10px;
+    font-size: 11.5px;
+  }
+  .volume-slider, .btn-label, .desktop-only, [data-act="fit"] {
+    display: none;
   }
 }
 @container ocme-stage (max-width: 639px) {
