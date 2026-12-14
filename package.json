@@ -17,7 +17,7 @@
     "test:e2e:live": "playwright test tests/e2e/live-smoke.spec.ts",
     "check:firewall": "node scripts/check-mit-firewall.mjs",
     "check:budgets": "node scripts/check-bundle-budgets.mjs",
-    "validate": "pnpm run generate:schemas && pnpm run build && pnpm run check && pnpm run test && pnpm run check:firewall && pnpm run check:budgets && pnpm run test:ssr && pnpm run test:e2e"
+    "validate": "pnpm run build && pnpm run generate:schemas && pnpm run check && pnpm run test && pnpm run check:firewall && pnpm run check:budgets && pnpm run test:ssr && pnpm run test:e2e"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.10.2",

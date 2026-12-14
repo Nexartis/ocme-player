@@ -35,7 +35,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/bundle-runtime.mjs",
     "check": "tsc -p tsconfig.json --noEmit",
-    "generate:schemas": "node scripts/generate-json-schemas.mjs",
+    "generate:schemas": "pnpm run build && node scripts/generate-json-schemas.mjs",
     "test": "vitest run"
   },
   "devDependencies": {
