@@ -16,6 +16,7 @@ import {
   type OcmeSkinV2,
   type WebMcpMode,
   isPlayableChannel,
+  isValidOcmeDid,
   normalizeHttpsUrl
 } from '@ocme/player-schemas/runtime';
 import type { PlayerSurfaceMode } from '@ocme/player-schemas/telemetry';
@@ -693,9 +694,26 @@ export class OcmePlayerElement extends BaseHTMLElement {
         return;
       }
       const target = (ev.target as HTMLElement | null)?.closest<HTMLElement>(
-        '[data-act], [data-tab], [data-tune], [data-peek], [data-cmd]'
+        '[data-act], [data-tab], [data-tune], [data-peek], [data-cmd], [data-copy-did]'
       );
       if (!target || !this.controller) return;
+
+      const copyDid = target.dataset.copyDid;
+      if (copyDid) {
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+          void navigator.clipboard
+            .writeText(copyDid)
+            .then(() => {
+              const orig = target.textContent;
+              target.textContent = 'Copied';
+              setTimeout(() => {
+                if (target.isConnected) target.textContent = orig;
+              }, 1500);
+            })
+            .catch(() => {});
+        }
+        return;
+      }
 
       const tab = target.dataset.tab;
       if (tab === 'guide' || tab === 'provenance') {
@@ -786,11 +804,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
           this.setMiniDismissedState(true, true);
           break;
         case 'retry':
-          if (this.controller.getState().activeChannel) {
-            void this.controller.tuneChannel(this.controller.getState().activeChannel!.slug);
-          } else if (this.controller.getState().manifest) {
-            void this.controller.loadManifest(this.controller.getState().manifest);
-          }
+          void this.controller.retry();
           break;
       }
     });
@@ -1192,10 +1206,12 @@ export class OcmePlayerElement extends BaseHTMLElement {
           pipWin.document.adoptedStyleSheets = [sheet];
         }
         pipWin.document.body.append(this.videoEl);
+        this.controller.setPipState(true);
         pipWin.addEventListener(
           'pagehide',
           () => {
             this.mediaFrameEl.prepend(this.videoEl);
+            this.controller?.setPipState(false);
           },
           { once: true }
         );
@@ -1205,11 +1221,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
       }
     }
 
-    if (document.pictureInPictureElement) {
-      await document.exitPictureInPicture().catch(() => {});
-    } else if (typeof this.videoEl.requestPictureInPicture === 'function') {
-      await this.videoEl.requestPictureInPicture().catch(() => {});
-    }
+    await this.controller.togglePictureInPicture();
   }
 
   private syncFullscreenState(): void {
@@ -1531,6 +1543,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
     this.provBtn.hidden = !s.config.features.provenanceDrawer;
     this.statsBtn.hidden = !s.config.features.statsHud;
     this.pipBtn.hidden = !s.config.features.pip || s.manifest?.publicMode?.allowPip === false;
+    this.pipBtn.setAttribute('aria-pressed', String(s.isInPip));
     const paletteBtn = this.shadowRoot?.querySelector<HTMLElement>('[data-act="palette"]');
     if (paletteBtn) paletteBtn.hidden = !(s.mode === 'cinema' && s.config.features.commandPalette);
 
@@ -1676,11 +1689,13 @@ export class OcmePlayerElement extends BaseHTMLElement {
     const drawerKey = [
       this.drawerTab,
       s.locale,
-      s.activeChannel?.slug ?? '',
-      s.peekingChannel?.slug ?? '',
+      s.activeChannel?.id ?? '',
+      s.peekingChannel?.id ?? '',
       s.peekingManifest?.epg?.nowPlaying?.title ?? '',
-      s.channels.map((c) => `${c.slug}:${c.directoryVisibility}`).join(','),
+      s.channels.map((c) => `${c.id}:${c.directoryVisibility}`).join(','),
       s.manifest?.provenance?.c2paVerificationState ?? 'none',
+      s.manifest?.provenance?.contentDid ?? '',
+      s.manifest?.provenance?.broadcasterDid ?? '',
       s.manifest?.provenance?.splits?.map((x) => `${x.name}:${x.shareBps}`).join(',') ?? ''
     ].join('|');
     if (drawerKey === this.lastDrawerKey) return;
@@ -1703,7 +1718,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
              <strong>${escapeHtml(peeking.displayNumber)} · ${escapeHtml(peeking.name)}</strong>
              <span class="peek-sub">${escapeHtml(peekManifest?.epg?.nowPlaying?.title || peeking.tagline)}</span>
              <div class="peek-actions">
-               ${isPlayableChannel(peeking) ? `<button type="button" class="btn btn-accent" data-tune="${escapeHtml(peeking.slug)}">${escapeHtml(labels.tuneNow)}</button>` : ''}
+               ${isPlayableChannel(peeking) && peeking.slug ? `<button type="button" class="btn btn-accent" data-tune="${escapeHtml(peeking.slug)}">${escapeHtml(labels.tuneNow)}</button>` : ''}
                <button type="button" class="btn" data-peek="">${escapeHtml(labels.returnToPlaying)}</button>
              </div>
            </div>`
@@ -1711,7 +1726,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
 
       const rows = s.channels
         .map((ch) => {
-          const active = ch.slug === s.activeChannel?.slug;
+          const active = ch.id === s.activeChannel?.id;
           const playable = isPlayableChannel(ch);
           return `<div class="ch-row ${active ? 'active' : ''}">
             <div class="ch-info">
@@ -1720,8 +1735,8 @@ export class OcmePlayerElement extends BaseHTMLElement {
               <div class="ch-tag">${escapeHtml(ch.tagline)}</div>
             </div>
             <div class="ch-btns">
-              <button type="button" class="btn" data-peek="${escapeHtml(ch.slug)}">Peek</button>
-              ${playable ? `<button type="button" class="btn btn-accent" data-tune="${escapeHtml(ch.slug)}">Tune</button>` : ''}
+              ${ch.slug ? `<button type="button" class="btn" data-peek="${escapeHtml(ch.slug)}">Peek</button>` : ''}
+              ${playable && ch.slug ? `<button type="button" class="btn btn-accent" data-tune="${escapeHtml(ch.slug)}">Tune</button>` : ''}
             </div>
           </div>`;
         })
@@ -1755,6 +1770,29 @@ export class OcmePlayerElement extends BaseHTMLElement {
         }</div>`
       : '';
 
+    const didEntries = [
+      { label: 'Content DID', did: prov?.contentDid },
+      { label: 'Broadcaster DID', did: prov?.broadcasterDid }
+    ].filter((entry): entry is { label: string; did: string } => isValidOcmeDid(entry.did));
+
+    const didsHtml =
+      didEntries.length > 0
+        ? `<div class="trust-did-list">${didEntries
+            .map(
+              (entry) => `<div class="trust-did-row">
+                <div class="trust-did-head">
+                  <span class="trust-did-label">${escapeHtml(entry.label)}</span>
+                  <div class="trust-did-actions">
+                    <button type="button" class="trust-did-btn" data-copy-did="${escapeHtml(entry.did)}" aria-label="Copy ${escapeHtml(entry.label)}">Copy DID</button>
+                    <a class="trust-link trust-verify-link" href="https://ocmeco.org/verify?did=${encodeURIComponent(entry.did)}" target="_blank" rel="noopener noreferrer nofollow">Verify</a>
+                  </div>
+                </div>
+                <code class="trust-did-val">${escapeHtml(entry.did)}</code>
+              </div>`
+            )
+            .join('')}</div>`
+        : '';
+
     this.drawerBodyEl.innerHTML = `
       <div class="trust-panel">
         ${badgeText ? `<span class="c2pa-badge c2pa-${escapeHtml(c2paState)}">${escapeHtml(badgeText)}</span>` : ''}
@@ -1764,6 +1802,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
             : ''
         }
         ${showrunnerHtml}
+        ${didsHtml}
         <div class="trust-heading">${escapeHtml(labels.splitSheet)}</div>
         ${splitsHtml}
       </div>
@@ -1773,10 +1812,12 @@ export class OcmePlayerElement extends BaseHTMLElement {
   private renderPalette(s: OcmePlayerState): void {
     const q = this.paletteQuery.trim().toLowerCase();
     const items: { label: string; cmd: string }[] = [
-      ...s.channels.map((c) => ({
-        label: `${c.displayNumber} · ${c.name}`,
-        cmd: `tune:${c.slug}`
-      })),
+      ...s.channels
+        .filter((c): c is OcmeChannelV2 & { slug: string } => Boolean(c.slug))
+        .map((c) => ({
+          label: `${c.displayNumber} · ${c.name}`,
+          cmd: `tune:${c.slug}`
+        })),
       { label: 'Toggle Stats for Nerds (I)', cmd: 'toggle-stats' },
       { label: 'Toggle Fit / Fill Aspect', cmd: 'toggle-aspect' },
       { label: 'Open Provenance & Split Sheet', cmd: 'provenance' },

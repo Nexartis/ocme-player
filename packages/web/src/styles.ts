@@ -819,6 +819,57 @@ export const BASE_PLAYER_CSS = `
   font-size: 12px !important;
   color: #94a3b8 !important;
 }
+.trust-did-list {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+}
+.trust-did-row {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+  padding: 8px !important;
+  border-radius: 8px !important;
+  background: #111827 !important;
+  border: 1px solid #334155 !important;
+}
+.trust-did-head {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+}
+.trust-did-label {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: #cbd5e1 !important;
+}
+.trust-did-actions {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+.trust-did-btn {
+  appearance: none !important;
+  background: #1e293b !important;
+  color: #f8fafc !important;
+  border: 1px solid #475569 !important;
+  border-radius: 6px !important;
+  padding: 2px 8px !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+}
+.trust-verify-link {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+}
+.trust-did-val {
+  font-family: ui-monospace, monospace !important;
+  font-size: 11px !important;
+  color: #e2e8f0 !important;
+  word-break: break-all !important;
+}
 /* Locked non-custom-property trust chrome (Board Security Condition) */
 .trust-panel {
   background: #0d111a !important;

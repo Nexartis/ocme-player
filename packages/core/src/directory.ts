@@ -92,13 +92,14 @@ export function channelToManifest(
     authStrategy: 'public',
     status,
     channelNumber: ch.channelNumber,
-    slug: ch.slug,
+    slug: ch.slug ?? undefined,
     title: guide?.nowPlaying?.title || ch.name,
     subtitle: ch.tagline,
-    sources: playable ? [{ url: ch.hlsMasterUrl, type: 'hls', label: 'Live HLS' }] : [],
+    sources: playable && ch.hlsMasterUrl ? [{ url: ch.hlsMasterUrl, type: 'hls', label: 'Live HLS' }] : [],
     posterUrl: ch.branding.posterUrl ?? undefined,
     provenance: {
       c2paVerificationState: 'none',
+      contentDid: guide?.nowPlaying?.contentDid || undefined,
       broadcasterDid: ch.broadcasterDid || undefined,
       creators: [],
       splitState: 'dynamic',
@@ -145,6 +146,12 @@ export async function fetchChannelNowPlaying(
       : [];
 
   const firstProg = programItems[0];
+  const resolvedContentDid =
+    (typeof firstProg?.contentDid === 'string' && firstProg.contentDid) ||
+    (typeof curItem?.contentDid === 'string' && curItem.contentDid) ||
+    (typeof curItem?.mediaDid === 'string' && curItem.mediaDid) ||
+    undefined;
+
   const nowPlaying: OcmeEpgProgramItem = {
     title:
       (typeof firstProg?.title === 'string' && firstProg.title) ||
@@ -162,7 +169,7 @@ export async function fetchChannelNowPlaying(
     endTimeMs: typeof curSlot?.endTimeMs === 'number' ? curSlot.endTimeMs : undefined,
     durationSeconds:
       typeof curSlot?.durationSeconds === 'number' ? curSlot.durationSeconds : undefined,
-    contentDid: typeof firstProg?.contentDid === 'string' ? firstProg.contentDid : undefined
+    contentDid: resolvedContentDid
   };
 
   const upcoming: OcmeEpgProgramItem[] = nextSlot
@@ -196,7 +203,7 @@ export async function fetchChannelNowPlaying(
 
     provenance = {
       c2paVerificationState: c2paState,
-      contentDid: typeof firstProg?.contentDid === 'string' ? firstProg.contentDid : undefined,
+      contentDid: resolvedContentDid,
       playlistDid: typeof attr.playlistDid === 'string' ? attr.playlistDid : undefined,
       broadcasterDid: channel.broadcasterDid || undefined,
       showrunner:
@@ -223,6 +230,15 @@ export async function fetchChannelNowPlaying(
         .filter((c): c is NonNullable<typeof c> => Boolean(c)),
       splitState: splitRes.splitState,
       splits: splitRes.splits
+    };
+  } else if (resolvedContentDid) {
+    provenance = {
+      c2paVerificationState: 'none',
+      contentDid: resolvedContentDid,
+      broadcasterDid: channel.broadcasterDid || undefined,
+      creators: [],
+      splitState: 'dynamic',
+      splits: []
     };
   }
 

@@ -113,7 +113,7 @@ window.addEventListener('message', (ev) => {
       return;
     }
     sendToParent('ocme:ready', {
-      version: '0.1.0-beta.1',
+      version: '0.3.0',
       kind: meta.targetType,
       canSwitchChannel: meta.targetType === 'channel'
     });

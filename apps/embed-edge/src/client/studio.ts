@@ -76,6 +76,7 @@ async function initStudio(): Promise<void> {
     loadedChannels = channels;
     if (channels.length > 0) {
       chSelect.innerHTML = channels
+        .filter((c): c is OcmeChannelV2 & { slug: string } => Boolean(c.slug))
         .map((c) => `<option value="${c.slug}">${c.displayNumber} · ${c.name}</option>`)
         .join('');
       statusLine.textContent = `Connected to live OCME directory (${channels.length} channels)`;

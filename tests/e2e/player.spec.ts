@@ -78,9 +78,15 @@ test.describe('OCME Portable Player E2E Matrix', () => {
     await expect(p1.locator('.stats-hud')).toBeVisible();
     await expect(p1.locator('.stats-hud')).toContainText('STATS FOR NERDS');
 
-    // Open Provenance tab & verify Registry Attested (NOT C2PA Verified) + 10,000-bps split
+    // Open Provenance tab & verify Registry Attested (NOT C2PA Verified) + DID copy/verify + 10,000-bps split
     await p1.locator('.hud [data-act="provenance"]').click();
     await expect(p1.locator('.c2pa-registry_attested')).toContainText('OCME Registry Attested');
+    await expect(p1.locator('.trust-panel')).toContainText('did:webvh:prod.ocmeregistry.com:content:vod1');
+    await expect(p1.locator('[data-copy-did]')).toBeVisible();
+    await expect(p1.locator('.trust-verify-link')).toHaveAttribute(
+      'href',
+      'https://ocmeco.org/verify?did=did%3Awebvh%3Aprod.ocmeregistry.com%3Acontent%3Avod1'
+    );
     await expect(p1.locator('.trust-panel')).toContainText('75.00% (7500 bps)');
   });
 

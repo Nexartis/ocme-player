@@ -7,6 +7,8 @@ import {
   type OcmePlayerConfigV1,
   type OcmeSkinV2,
   isPlayableChannel,
+  isSafeRasterUrl,
+  normalizeHttpsUrl,
   parseOcmePlaybackManifestV1,
   parseOcmePlayerConfigV1
 } from '@ocme/player-schemas/runtime';
@@ -20,7 +22,7 @@ import {
 } from './directory.js';
 import type { WebMcpMode } from '@ocme/player-schemas/runtime';
 import { OCME_I18N, type OcmeLocale } from './i18n.js';
-import { OcmeMediaEngine } from './media-engine.js';
+import { OcmeMediaEngine, isAbortError } from './media-engine.js';
 import { WakeLockManager, mediaCoordinator } from './media-session.js';
 import {
   type CastState,
@@ -30,7 +32,37 @@ import {
 import { QoETelemetryReporter } from './telemetry.js';
 import { WebMcpManager } from './webmcp.js';
 
-export const OCME_PLAYER_VERSION = '0.2.0';
+export const OCME_PLAYER_VERSION = '0.3.0';
+
+export interface OcmeDirectStreamInput {
+  hlsUrl: string;
+  channelId?: string;
+  channelName: string;
+  channelCode?: string;
+  posterUrl?: string;
+  programTitle?: string;
+  creatorName?: string;
+  artworkUrl?: string;
+  artwork?: MediaImage[];
+  isLive?: boolean;
+  autoplay?: boolean;
+  muted?: boolean;
+  onPrevChannel?: () => void;
+  onNextChannel?: () => void;
+}
+
+export interface OcmeMetadataUpdateInput {
+  channelName?: string;
+  channelCode?: string;
+  programTitle?: string;
+  creatorName?: string;
+  posterUrl?: string;
+  artworkUrl?: string;
+  artwork?: MediaImage[];
+  isLive?: boolean;
+  onPrevChannel?: () => void;
+  onNextChannel?: () => void;
+}
 
 export interface OcmePlayerState {
   ready: boolean;
@@ -56,6 +88,8 @@ export interface OcmePlayerState {
   remoteTargetKind: RemoteTargetKind;
   remoteDeviceName?: string;
   isFullscreen: boolean;
+  pipSupported: boolean;
+  isInPip: boolean;
   levels: { index: number; height: number; bitrate: number }[];
   currentLevel: number;
   channels: OcmeChannelV2[];
@@ -104,8 +138,18 @@ export class OcmePlayerController {
   private zapTimer: ReturnType<typeof setTimeout> | null = null;
   private nowPlayingTimer: ReturnType<typeof setInterval> | null = null;
   private manifestGen = 0;
+  private userPaused = false;
+  private directStreamInput: OcmeDirectStreamInput | null = null;
+  private directPrevChannel?: () => void;
+  private directNextChannel?: () => void;
   private tvGuideBySlug: Record<string, { nowPlaying?: OcmeEpgProgramItem; upcoming: OcmeEpgProgramItem[] }> = {};
   private onlineHandler = () => this.engine?.handleOnline();
+  private onEnterPip = () => {
+    this.patch({ isInPip: true });
+  };
+  private onLeavePip = () => {
+    this.patch({ isInPip: false });
+  };
   private visHandler = () => {
     if (typeof document !== 'undefined') {
       const visible = document.visibilityState === 'visible';
@@ -180,6 +224,8 @@ export class OcmePlayerController {
       castState: 'unavailable',
       remoteTargetKind: 'none',
       isFullscreen: false,
+      pipSupported: false,
+      isInPip: false,
       levels: [],
       currentLevel: -1,
       channels: [],
@@ -199,6 +245,10 @@ export class OcmePlayerController {
     return this.state;
   }
 
+  isUserPaused(): boolean {
+    return this.engine ? this.engine.isUserPaused() : this.userPaused;
+  }
+
   getLabels() {
     return OCME_I18N[this.state.locale];
   }
@@ -214,11 +264,44 @@ export class OcmePlayerController {
     for (const fn of this.listeners) fn(this.state);
   }
 
+  private detectPipSupported(media: HTMLMediaElement): boolean {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return false;
+    const isVideo =
+      typeof HTMLVideoElement !== 'undefined'
+        ? media instanceof HTMLVideoElement
+        : media.tagName?.toUpperCase() === 'VIDEO';
+    if (!isVideo) return false;
+    const v = media as HTMLVideoElement & {
+      disablePictureInPicture?: boolean;
+      requestPictureInPicture?: () => Promise<PictureInPictureWindow>;
+      webkitSupportsPresentationMode?: (mode: string) => boolean;
+    };
+    if (v.disablePictureInPicture) return false;
+    const docPip = Boolean(
+      window.top === window &&
+        (window as unknown as { documentPictureInPicture?: { requestWindow?: unknown } })
+          .documentPictureInPicture?.requestWindow
+    );
+    const stdPip = Boolean(
+      document.pictureInPictureEnabled && typeof v.requestPictureInPicture === 'function'
+    );
+    const safariPip = Boolean(
+      typeof v.webkitSupportsPresentationMode === 'function' &&
+        v.webkitSupportsPresentationMode('picture-in-picture')
+    );
+    return docPip || stdPip || safariPip;
+  }
+
   attachMedia(media: HTMLMediaElement): void {
+    if (this.media && this.media !== media) {
+      this.media.removeEventListener('enterpictureinpicture', this.onEnterPip);
+      this.media.removeEventListener('leavepictureinpicture', this.onLeavePip);
+    }
     this.media = media;
     this.engine?.dispose();
     this.engine = new OcmeMediaEngine(media, {
       onPlaying: () => {
+        this.userPaused = false;
         this.patch({ isPlaying: true, isBuffering: false, error: null });
         this.syncWakeLock();
         if (!media.muted) mediaCoordinator.claimActive(this.instanceId);
@@ -232,6 +315,12 @@ export class OcmePlayerController {
             playerVersion: OCME_PLAYER_VERSION
           });
         }
+      },
+      onPaused: () => {
+        this.userPaused = this.engine?.isUserPaused() ?? true;
+        this.patch({ isPlaying: false, isBuffering: false });
+        this.syncWakeLock();
+        mediaCoordinator.updateMetadata(this.instanceId);
       },
       onBuffering: (isBuffering) => this.patch({ isBuffering }),
       onTimeUpdate: (currentTimeSec, durationSec) => {
@@ -261,6 +350,12 @@ export class OcmePlayerController {
       }
     });
 
+    media.addEventListener('enterpictureinpicture', this.onEnterPip);
+    media.addEventListener('leavepictureinpicture', this.onLeavePip);
+    const pipSupported = this.detectPipSupported(media);
+    const isInPip =
+      typeof document !== 'undefined' && document.pictureInPictureElement === media;
+
     this.remoteMgr.bindMedia(media);
 
     mediaCoordinator.register({
@@ -274,7 +369,13 @@ export class OcmePlayerController {
         artist:
           this.state.manifest?.epg?.nowPlaying?.creatorName ||
           this.state.activeChannel?.name ||
+          this.directStreamInput?.channelName ||
           'OCME Network',
+        album: this.directStreamInput
+          ? this.directStreamInput.channelCode
+            ? `${this.directStreamInput.channelCode} · ${this.directStreamInput.channelName}`
+            : this.directStreamInput.channelName
+          : this.state.activeChannel?.name || 'OCME Broadcast Network',
         artworkUrl: this.state.manifest?.posterUrl,
         artwork: this.state.manifest?.artwork,
         isLive: this.state.isLive,
@@ -288,8 +389,12 @@ export class OcmePlayerController {
           this.pause();
           if (!this.state.isLive && this.state.seekable) this.seek(0);
         },
-        onPrev: this.state.channels.length > 1 ? () => void this.prevChannel() : undefined,
-        onNext: this.state.channels.length > 1 ? () => void this.nextChannel() : undefined,
+        onPrev:
+          this.directPrevChannel ??
+          (this.state.channels.length > 1 ? () => void this.prevChannel() : undefined),
+        onNext:
+          this.directNextChannel ??
+          (this.state.channels.length > 1 ? () => void this.nextChannel() : undefined),
         onSeekTo: (s) => this.seek(Math.max(0, s)),
         onSeekBy: (d) => this.seek(Math.max(0, this.state.currentTimeSec + d))
       })
@@ -300,8 +405,10 @@ export class OcmePlayerController {
       document.addEventListener('visibilitychange', this.visHandler);
     }
 
-    this.patch({ ready: true });
-    if (this.state.manifest) {
+    this.patch({ ready: true, pipSupported, isInPip });
+    if (this.directStreamInput) {
+      void this.loadDirectStream(this.directStreamInput);
+    } else if (this.state.manifest) {
       void this.loadManifest(this.state.manifest);
     }
   }
@@ -320,10 +427,9 @@ export class OcmePlayerController {
     this.patch({ collapsed });
     if (!collapsed) {
       if (this.state.channels.length > 0 && !this.state.manifest) {
-        const slug =
-          this.preferredSlug ||
-          (this.state.channels.find(isPlayableChannel) ?? this.state.channels[0]!).slug;
-        void this.tuneChannel(slug);
+        const first = this.state.channels.find(isPlayableChannel) ?? this.state.channels[0]!;
+        const target = this.preferredSlug || first.slug || first.channelNumber;
+        void this.tuneChannel(target);
       } else if (this.state.manifest && !this.state.isPlaying) {
         this.play();
       }
@@ -334,6 +440,48 @@ export class OcmePlayerController {
     if (this.state.isFullscreen !== isFullscreen) {
       this.patch({ isFullscreen });
     }
+  }
+
+  setPipState(isInPip: boolean): void {
+    if (this.state.isInPip !== isInPip) {
+      this.patch({ isInPip });
+    }
+  }
+
+  async togglePictureInPicture(): Promise<boolean> {
+    if (typeof document === 'undefined' || !this.media) return false;
+    if (this.state.manifest?.publicMode?.allowPip === false) return false;
+    const v = this.media as HTMLVideoElement & {
+      requestPictureInPicture?: () => Promise<PictureInPictureWindow>;
+      webkitPresentationMode?: string;
+      webkitSetPresentationMode?: (mode: string) => void;
+      webkitSupportsPresentationMode?: (mode: string) => boolean;
+    };
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+        this.patch({ isInPip: false });
+        return false;
+      }
+      if (typeof v.requestPictureInPicture === 'function' && document.pictureInPictureEnabled !== false) {
+        await v.requestPictureInPicture();
+        this.patch({ isInPip: true });
+        return true;
+      }
+      if (
+        typeof v.webkitSupportsPresentationMode === 'function' &&
+        typeof v.webkitSetPresentationMode === 'function' &&
+        v.webkitSupportsPresentationMode('picture-in-picture')
+      ) {
+        const entering = v.webkitPresentationMode !== 'picture-in-picture';
+        v.webkitSetPresentationMode(entering ? 'picture-in-picture' : 'inline');
+        this.patch({ isInPip: entering });
+        return entering;
+      }
+    } catch {
+      // Ignore user-gesture or unsupported PiP errors
+    }
+    return this.state.isInPip;
   }
 
   promptAirPlay(): void {
@@ -435,17 +583,21 @@ export class OcmePlayerController {
         await this.tuneChannel(initialSlug);
       } else if (!this.state.activeChannel && res.channels.length > 0) {
         const firstPlayable = res.channels.find(isPlayableChannel) ?? res.channels[0]!;
-        await this.tuneChannel(firstPlayable.slug);
+        await this.tuneChannel(firstPlayable.slug ?? firstPlayable.channelNumber);
       }
     }
     return res.channels;
   }
 
   async tuneChannel(slugOrNumber: string | number): Promise<void> {
+    this.directStreamInput = null;
+    this.directPrevChannel = undefined;
+    this.directNextChannel = undefined;
+    this.userPaused = false;
     const target = this.state.channels.find((c) =>
       typeof slugOrNumber === 'number'
         ? c.channelNumber === slugOrNumber
-        : c.slug === slugOrNumber || String(c.channelNumber) === slugOrNumber
+        : (c.slug !== null && c.slug === slugOrNumber) || String(c.channelNumber) === slugOrNumber
     );
     if (!target) {
       this.patch({
@@ -456,7 +608,7 @@ export class OcmePlayerController {
 
     if (
       this.state.config.killSwitch.global ||
-      this.state.config.killSwitch.disabledChannels?.includes(target.slug)
+      (target.slug !== null && this.state.config.killSwitch.disabledChannels?.includes(target.slug))
     ) {
       this.patch({
         activeChannel: target,
@@ -471,7 +623,7 @@ export class OcmePlayerController {
     }
 
     // Synchronously clear provenance + trigger 2.2s Zap OSD before switching stream
-    const guide = this.tvGuideBySlug[target.slug];
+    const guide = target.slug ? this.tvGuideBySlug[target.slug] : undefined;
     const manifest = channelToManifest(target, guide);
     const updatedSkin =
       this.state.skin.id === 'channel-brand'
@@ -500,8 +652,183 @@ export class OcmePlayerController {
     this.startNowPlayingPolling(target, expectedGen);
   }
 
+  async loadDirectStream(input: OcmeDirectStreamInput): Promise<void> {
+    this.manifestGen++;
+    if (this.nowPlayingTimer) {
+      clearInterval(this.nowPlayingTimer);
+      this.nowPlayingTimer = null;
+    }
+    this.userPaused = false;
+    this.directStreamInput = { ...input };
+    this.directPrevChannel = input.onPrevChannel;
+    this.directNextChannel = input.onNextChannel;
+
+    const safeUrl = normalizeHttpsUrl(input.hlsUrl, { allowLocalDev: this.allowLocalDev });
+    if (!safeUrl) {
+      this.patch({
+        activeChannel: null,
+        error: { code: 'ERR_SSRF_BLOCKED', message: 'Blocked unsafe stream URL', fatal: true }
+      });
+      this.engine?.teardownPlayback();
+      return;
+    }
+
+    const isLive = input.isLive ?? true;
+    const safePoster =
+      input.posterUrl && isSafeRasterUrl(input.posterUrl, this.allowLocalDev)
+        ? normalizeHttpsUrl(input.posterUrl, { allowLocalDev: this.allowLocalDev }) ?? undefined
+        : undefined;
+    const safeArtworkUrl =
+      input.artworkUrl && isSafeRasterUrl(input.artworkUrl, this.allowLocalDev)
+        ? normalizeHttpsUrl(input.artworkUrl, { allowLocalDev: this.allowLocalDev }) ?? undefined
+        : safePoster;
+    const safeArtwork = input.artwork
+      ?.map((a) => {
+        const src = isSafeRasterUrl(a.src, this.allowLocalDev)
+          ? normalizeHttpsUrl(a.src, { allowLocalDev: this.allowLocalDev })
+          : null;
+        return src ? { src, ...(a.sizes ? { sizes: a.sizes } : {}), ...(a.type ? { type: a.type } : {}) } : null;
+      })
+      .filter((a): a is NonNullable<typeof a> => a !== null)
+      .slice(0, 12);
+
+    const manifest: OcmePlaybackManifestV1 = {
+      schemaVersion: 1,
+      kind: isLive ? 'live-channel' : 'vod-wheel',
+      authStrategy: 'public',
+      status: isLive ? 'live' : 'vod',
+      slug: input.channelId,
+      title: input.programTitle || input.channelName,
+      subtitle: input.channelCode || input.channelName,
+      sources: [{ url: safeUrl, type: 'hls', label: isLive ? 'Live HLS' : 'HLS' }],
+      posterUrl: safeArtworkUrl ?? safePoster,
+      artwork: safeArtwork && safeArtwork.length > 0 ? safeArtwork : undefined,
+      provenance: {
+        c2paVerificationState: 'none',
+        creators: [],
+        splitState: 'dynamic',
+        splits: []
+      },
+      epg: {
+        nowPlaying: {
+          title: input.programTitle || input.channelName,
+          creatorName: input.creatorName || input.channelName
+        },
+        upcoming: []
+      }
+    };
+
+    const autoplay = input.autoplay ?? this.state.config.autoplayPolicy !== 'user-gesture';
+    const muted =
+      input.muted ??
+      (this.state.muted ||
+        this.state.config.autoplayPolicy === 'muted-autoplay' ||
+        this.state.mode === 'hero-ambient');
+
+    this.patch({
+      activeChannel: null,
+      peekingChannel: null,
+      peekingManifest: null,
+      manifest,
+      isLive,
+      seekable: !isLive,
+      muted,
+      error: null,
+      levels: []
+    });
+
+    mediaCoordinator.updateMetadata(this.instanceId);
+
+    if (!this.engine) return;
+
+    await this.engine.load({
+      url: safeUrl,
+      type: 'hls',
+      isLive,
+      autoplay,
+      muted,
+      workerPath: this.workerPath,
+      allowLocalDev: this.allowLocalDev,
+      hlsOverrides: this.state.config.hlsOverrides
+    });
+  }
+
+  updateMetadata(input: OcmeMetadataUpdateInput): void {
+    if (input.onPrevChannel !== undefined) this.directPrevChannel = input.onPrevChannel;
+    if (input.onNextChannel !== undefined) this.directNextChannel = input.onNextChannel;
+    if (this.directStreamInput) {
+      this.directStreamInput = {
+        ...this.directStreamInput,
+        ...(input.channelName !== undefined ? { channelName: input.channelName } : {}),
+        ...(input.channelCode !== undefined ? { channelCode: input.channelCode } : {}),
+        ...(input.programTitle !== undefined ? { programTitle: input.programTitle } : {}),
+        ...(input.creatorName !== undefined ? { creatorName: input.creatorName } : {}),
+        ...(input.posterUrl !== undefined ? { posterUrl: input.posterUrl } : {}),
+        ...(input.artworkUrl !== undefined ? { artworkUrl: input.artworkUrl } : {}),
+        ...(input.artwork !== undefined ? { artwork: input.artwork } : {}),
+        ...(input.isLive !== undefined ? { isLive: input.isLive } : {})
+      };
+    }
+
+    const cur = this.state.manifest;
+    if (cur) {
+      const safePoster =
+        input.posterUrl && isSafeRasterUrl(input.posterUrl, this.allowLocalDev)
+          ? normalizeHttpsUrl(input.posterUrl, { allowLocalDev: this.allowLocalDev }) ?? undefined
+          : undefined;
+      const safeArtworkUrl =
+        input.artworkUrl && isSafeRasterUrl(input.artworkUrl, this.allowLocalDev)
+          ? normalizeHttpsUrl(input.artworkUrl, { allowLocalDev: this.allowLocalDev }) ?? undefined
+          : undefined;
+      const safeArtwork = input.artwork
+        ?.map((a) => {
+          const src = isSafeRasterUrl(a.src, this.allowLocalDev)
+            ? normalizeHttpsUrl(a.src, { allowLocalDev: this.allowLocalDev })
+            : null;
+          return src
+            ? { src, ...(a.sizes ? { sizes: a.sizes } : {}), ...(a.type ? { type: a.type } : {}) }
+            : null;
+        })
+        .filter((a): a is NonNullable<typeof a> => a !== null)
+        .slice(0, 12);
+
+      const nextTitle = input.programTitle ?? input.channelName ?? cur.epg?.nowPlaying?.title ?? cur.title;
+      const nextCreator =
+        input.creatorName ?? input.channelName ?? cur.epg?.nowPlaying?.creatorName;
+
+      this.patch({
+        ...(input.isLive !== undefined ? { isLive: input.isLive, seekable: !input.isLive } : {}),
+        manifest: {
+          ...cur,
+          title: nextTitle,
+          ...(input.channelCode !== undefined || input.channelName !== undefined
+            ? { subtitle: input.channelCode ?? input.channelName ?? cur.subtitle }
+            : {}),
+          ...(safeArtworkUrl || safePoster ? { posterUrl: safeArtworkUrl ?? safePoster } : {}),
+          ...(safeArtwork ? { artwork: safeArtwork } : {}),
+          epg: {
+            nowPlaying: {
+              ...(cur.epg?.nowPlaying ?? { title: nextTitle }),
+              title: nextTitle,
+              ...(nextCreator !== undefined ? { creatorName: nextCreator } : {})
+            },
+            upcoming: cur.epg?.upcoming ?? []
+          }
+        }
+      });
+    }
+
+    mediaCoordinator.updateMetadata(this.instanceId);
+  }
+
   async loadManifest(rawManifest: unknown, options?: { fromChannel?: OcmeChannelV2 }): Promise<void> {
     this.manifestGen++;
+    this.userPaused = false;
+    if (!options?.fromChannel) {
+      this.directStreamInput = null;
+      this.directPrevChannel = undefined;
+      this.directNextChannel = undefined;
+    }
     if (!options?.fromChannel && this.nowPlayingTimer) {
       clearInterval(this.nowPlayingTimer);
       this.nowPlayingTimer = null;
@@ -593,9 +920,9 @@ export class OcmePlayerController {
       this.patch({ peekingChannel: null, peekingManifest: null });
       return;
     }
-    const target = this.state.channels.find((c) => c.slug === slug);
+    const target = this.state.channels.find((c) => c.slug !== null && c.slug === slug);
     if (!target) return;
-    const baseManifest = channelToManifest(target, this.tvGuideBySlug[target.slug]);
+    const baseManifest = channelToManifest(target, target.slug ? this.tvGuideBySlug[target.slug] : undefined);
     this.patch({ peekingChannel: target, peekingManifest: baseManifest });
     const liveInfo = await fetchChannelNowPlaying(target, { allowLocalDev: this.allowLocalDev }).catch(
       () => null
@@ -619,7 +946,7 @@ export class OcmePlayerController {
     if (
       !res ||
       gen !== this.manifestGen ||
-      this.state.activeChannel?.slug !== ch.slug ||
+      this.state.activeChannel?.id !== ch.id ||
       !this.state.manifest
     ) {
       return;
@@ -637,7 +964,7 @@ export class OcmePlayerController {
   private startNowPlayingPolling(ch: OcmeChannelV2, expectedGen: number): void {
     if (this.nowPlayingTimer) clearInterval(this.nowPlayingTimer);
     this.nowPlayingTimer = setInterval(() => {
-      if (expectedGen !== this.manifestGen || this.state.activeChannel?.slug !== ch.slug) {
+      if (expectedGen !== this.manifestGen || this.state.activeChannel?.id !== ch.id) {
         if (this.nowPlayingTimer) {
           clearInterval(this.nowPlayingTimer);
           this.nowPlayingTimer = null;
@@ -657,20 +984,42 @@ export class OcmePlayerController {
     }, 2200);
   }
 
+  async retry(): Promise<void> {
+    this.userPaused = false;
+    this.engine?.setUserPaused(false);
+    this.patch({ error: null });
+    if (this.directStreamInput) {
+      await this.loadDirectStream(this.directStreamInput);
+    } else if (this.state.activeChannel) {
+      await this.tuneChannel(this.state.activeChannel.slug ?? this.state.activeChannel.channelNumber);
+    } else if (this.state.manifest) {
+      await this.loadManifest(this.state.manifest);
+    }
+  }
+
   play(): void {
+    this.userPaused = false;
     if (this.remoteMgr.isCafConnected()) {
       if (!this.state.isPlaying) this.remoteMgr.toggleCafPlayPause();
       return;
     }
     if (!this.media) return;
+    this.engine?.prepareResume();
     if (!this.media.muted) mediaCoordinator.claimActive(this.instanceId);
-    void this.media.play().catch(() => {
-      this.patch({ autoplayBlocked: true, muted: true });
+    void this.media.play().catch((err: unknown) => {
+      if (isAbortError(err)) return;
+      const name = (err as { name?: string } | null)?.name;
+      if (name === 'NotAllowedError') {
+        if (this.media) this.media.muted = true;
+        this.patch({ autoplayBlocked: true, muted: true });
+      }
     });
     this.syncWakeLock();
   }
 
   pause(): void {
+    this.userPaused = true;
+    this.engine?.setUserPaused(true);
     if (this.remoteMgr.isCafConnected()) {
       if (this.state.isPlaying) this.remoteMgr.toggleCafPlayPause();
       this.patch({ isPlaying: false });
@@ -766,17 +1115,17 @@ export class OcmePlayerController {
 
   async nextChannel(): Promise<void> {
     if (this.state.channels.length === 0) return;
-    const idx = this.state.channels.findIndex((c) => c.slug === this.state.activeChannel?.slug);
+    const idx = this.state.channels.findIndex((c) => c.id === this.state.activeChannel?.id);
     const next = this.state.channels[(idx + 1) % this.state.channels.length]!;
-    await this.tuneChannel(next.slug);
+    await this.tuneChannel(next.slug ?? next.channelNumber);
   }
 
   async prevChannel(): Promise<void> {
     if (this.state.channels.length === 0) return;
-    const idx = this.state.channels.findIndex((c) => c.slug === this.state.activeChannel?.slug);
+    const idx = this.state.channels.findIndex((c) => c.id === this.state.activeChannel?.id);
     const prev =
       this.state.channels[(idx - 1 + this.state.channels.length) % this.state.channels.length]!;
-    await this.tuneChannel(prev.slug);
+    await this.tuneChannel(prev.slug ?? prev.channelNumber);
   }
 
   syncWebMcp(mode: WebMcpMode): void {
@@ -792,7 +1141,7 @@ export class OcmePlayerController {
           this.state.manifest?.epg?.nowPlaying?.title ||
           this.state.manifest?.title ||
           'OCME Broadcast',
-        channelSlug: this.state.activeChannel?.slug,
+        channelSlug: this.state.activeChannel?.slug ?? undefined,
         c2paVerificationState: this.state.manifest?.provenance.c2paVerificationState ?? 'none',
         creators: this.state.manifest?.provenance.creators ?? [],
         splits: this.state.manifest?.provenance.splits ?? []
@@ -808,6 +1157,10 @@ export class OcmePlayerController {
   dispose(): void {
     if (this.zapTimer) clearTimeout(this.zapTimer);
     if (this.nowPlayingTimer) clearInterval(this.nowPlayingTimer);
+    if (this.media) {
+      this.media.removeEventListener('enterpictureinpicture', this.onEnterPip);
+      this.media.removeEventListener('leavepictureinpicture', this.onLeavePip);
+    }
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', this.onlineHandler);
       document.removeEventListener('visibilitychange', this.visHandler);
