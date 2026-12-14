@@ -1,0 +1,193 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#090b10" />
+		<title>OCME Portable Player (v0.1.0-beta.1) — Shadow DOM Web Component &amp; Embed Edge</title>
+		<meta
+			name="description"
+			content="MIT-licensed portable <ocme-player> Liquid Glass Web Component, Svelte 5 adapter, origin-pinned iframe SDK, canonical Zod v4 schemas, and cookieless Cloudflare embed edge for the Open Commercial Media Ecosystem (OCME)."
+		/>
+		<meta property="og:title" content="OCME Portable Player — Web Component, Svelte 5 Adapter &amp; Embed Edge" />
+		<meta
+			property="og:description"
+			content="Portable HLS &amp; progressive media playback with 4-tier C2PA Honesty Badges, 10,000-bps Split Sheet drawer, WCAG 2.2 AA accessibility, and strict CSP embed edge."
+		/>
+		<meta property="og:type" content="website" />
+		<meta property="og:url" content="https://nexartis.github.io/ocme-player/" />
+		<link rel="canonical" href="https://nexartis.github.io/ocme-player/" />
+		<link rel="stylesheet" href="./styles.css" />
+	</head>
+	<body>
+		<a class="sr-only" href="#main">Skip to content</a>
+
+		<header class="nav">
+			<div class="container nav__inner">
+				<a class="nav__brand" href="./">
+					<span>OCME Portable Player</span>
+					<span class="nav__slug">MIT · v0.1.0-beta.1</span>
+				</a>
+
+				<nav class="nav__links" aria-label="Primary">
+					<a href="#packages">6 Packages</a>
+					<a href="#pipeline">Ecosystem Pipeline</a>
+					<a href="https://nexartis.github.io/omarchy-rocks/" target="_blank" rel="noopener noreferrer">Omarchy Rocks ↗</a>
+					<a href="https://ocmeco.org" target="_blank" rel="noopener noreferrer">ocmeco.org ↗</a>
+				</nav>
+
+				<a class="btn btn--secondary btn--sm" href="https://github.com/Nexartis/ocme-player" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+			</div>
+		</header>
+
+		<main id="main">
+			<section class="hero">
+				<div class="container hero__grid">
+					<div>
+						<div class="meta-row">
+							<span class="badge badge--emerald">MIT Licensed</span>
+							<span class="badge badge--cyan">Shadow DOM · Svelte 5 · WCAG 2.2 AA</span>
+							<span class="badge">C2PA Honesty · Strict CSP</span>
+						</div>
+						<h1 class="hero__title">Portable Liquid Glass player &amp; cookieless embed edge for OCME.</h1>
+						<p class="hero__lead">
+							<strong><code>&lt;ocme-player&gt;</code></strong> brings SSR-safe Shadow DOM playback, lazy <code>hls.js</code> + Safari native HLS, 4-tier C2PA Honesty Badges, and 10,000-bps Split Sheet inspection to any website, Svelte 5 app, or origin-pinned iframe embed.
+						</p>
+						<div class="hero__ctas">
+							<a class="btn btn--primary" href="https://github.com/Nexartis/ocme-player" target="_blank" rel="noopener noreferrer">Explore Repository ↗</a>
+							<a class="btn btn--secondary" href="https://github.com/Nexartis/ocme-player/blob/main/docs/PORTABLE-PLAYER-STRATEGY-REPORT.md" target="_blank" rel="noopener noreferrer">Architecture Report ↗</a>
+							<a class="btn btn--secondary" href="https://nexartis.github.io/omarchy-rocks/" target="_blank" rel="noopener noreferrer">Native Desktop (Omarchy Rocks) ↗</a>
+						</div>
+					</div>
+
+					<div class="code-card">
+						<div class="code-card__head">
+							<span>Quick Start &amp; Full Validation</span>
+							<span>pnpm run validate</span>
+						</div>
+						<pre><code>git clone https://github.com/Nexartis/ocme-player.git
+cd ocme-player
+pnpm install
+pnpm run validate
+
+# Uses Shadow DOM Web Component:
+# &lt;ocme-player channel="1" surface="card"&gt;&lt;/ocme-player&gt;</code></pre>
+					</div>
+				</div>
+			</section>
+
+			<section class="section" id="packages">
+				<div class="container">
+					<h2 class="section__title">Six Modular Packages &amp; Embed Edge</h2>
+					<p class="section__lead">
+						Built with tight gzipped bundle budgets, Zod v4 + JSON Schema Draft 2020-12 contracts, and an automated MIT dependency firewall enforced on every CI run.
+					</p>
+
+					<div class="grid-3">
+						<article class="card">
+							<div class="card__top">
+								<span class="card__title">@ocme/player-schemas</span>
+								<span class="badge badge--cyan">&lt;= 6.0 KB gz</span>
+							</div>
+							<p class="card__desc">
+								Zod v4 + JSON Schema Draft 2020-12 contracts (<code>OcmeChannelV2</code>, <code>OcmePlayerConfigV1</code>, <code>OcmePlaybackManifestV1</code>, <code>OcmeSkinV2</code>, <code>OcmePublicTelemetryV1</code>, <code>OcmeEmbedMessageV1</code>).
+							</p>
+						</article>
+
+						<article class="card">
+							<div class="card__top">
+								<span class="card__title">@ocme/player-core</span>
+								<span class="badge badge--cyan">&lt;= 18.0 KB gz</span>
+							</div>
+							<p class="card__desc">
+								Headless <code>OcmePlayerController</code>, lazy full <code>hls.js</code> + Safari native HLS + MP4/M4A, single-decoder zap, <code>EXT-X-PROGRAM-DATE-TIME</code> EPG sync, and default-off WebMCP.
+							</p>
+						</article>
+
+						<article class="card">
+							<div class="card__top">
+								<span class="card__title">@ocme/player-web</span>
+								<span class="badge badge--emerald">&lt;= 48.0 KB gz</span>
+							</div>
+							<p class="card__desc">
+								<code>&lt;ocme-player&gt;</code> SSR-safe Shadow DOM Web Component (<code>adoptedStyleSheets</code>, <code>@container ocme-stage</code>, 5 surface modes, 5 verified skins, 4-tier C2PA Honesty Badge, Split Sheet drawer).
+							</p>
+						</article>
+
+						<article class="card">
+							<div class="card__top">
+								<span class="card__title">@ocme/player-svelte</span>
+								<span class="badge">Thin Wrapper</span>
+							</div>
+							<p class="card__desc">
+								SSR-safe Svelte 5 runes wrapper providing <code>&lt;OcmePlayer&gt;</code> and <code>&lt;OcmeMiniPlayer&gt;</code> with zero hydration mismatches.
+							</p>
+						</article>
+
+						<article class="card">
+							<div class="card__top">
+								<span class="card__title">@ocme/player-embed-sdk</span>
+								<span class="badge badge--cyan">&lt;= 3.5 KB gz</span>
+							</div>
+							<p class="card__desc">
+								Origin-pinned <code>postMessage</code> iframe client, <code>ocme:hello</code> handshake verifier, and safe embed URL/markup builder.
+							</p>
+						</article>
+
+						<article class="card">
+							<div class="card__top">
+								<span class="card__title">apps/embed-edge</span>
+								<span class="badge badge--emerald">Strict CSP</span>
+							</div>
+							<p class="card__desc">
+								Cookieless Cloudflare Worker (<code>/ch/:slugOrNum</code>, <code>/w/:did</code>, <code>/api/oembed</code>, <code>/api/v1/bootstrap</code>, <code>/v1/player.js</code>) with <code>script-src 'self'</code>.
+							</p>
+						</article>
+					</div>
+				</div>
+			</section>
+
+			<section class="section" id="pipeline">
+				<div class="container">
+					<h2 class="section__title">Creator-to-Broadcast Pipeline</h2>
+					<p class="section__lead">
+						<code>ocme-player</code> handles portable web playback inside Nexartis's MIT creator-to-broadcast ecosystem:
+					</p>
+					<div class="grid-3">
+						<article class="card">
+							<span class="card__title">1. Open Creator Studio (v0.4.0)</span>
+							<p class="card__desc">Produce tracks and videos locally with 15 open-weight models, C2PA credentials, and 10,000-bps split sheets.</p>
+							<a href="https://nexartis.github.io/open-creator-studio/" target="_blank" rel="noopener noreferrer">Showcase ↗</a>
+						</article>
+						<article class="card">
+							<span class="card__title">2. Showrunner Studio (v1.0.0)</span>
+							<p class="card__desc">Program 24/7 OCME broadcast channels across 5 operator stations with hardware FFmpeg QC and Show Wheels.</p>
+							<a href="https://nexartis.github.io/showrunner-media-studio/" target="_blank" rel="noopener noreferrer">Showcase ↗</a>
+						</article>
+						<article class="card">
+							<span class="card__title">3. Omarchy Rocks (v2.4.0)</span>
+							<p class="card__desc">Native C++20 / Qt 6 Wayland cinema &amp; Agent OS daemon built on OmarchyKit v0.3.2 &amp; Voyager Edge.</p>
+							<a href="https://nexartis.github.io/omarchy-rocks/" target="_blank" rel="noopener noreferrer">Showcase ↗</a>
+						</article>
+					</div>
+				</div>
+			</section>
+		</main>
+
+		<footer class="footer">
+			<div class="container footer__inner">
+				<p>OCME Portable Player (<code>Nexartis/ocme-player</code>) — MIT License</p>
+				<div class="footer__links">
+					<a href="https://github.com/Nexartis/ocme-player" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+					<a href="https://nexartis.github.io/omarchy-kit/" target="_blank" rel="noopener noreferrer">OmarchyKit ↗</a>
+					<a href="https://nexartis.github.io/voyager-edge/" target="_blank" rel="noopener noreferrer">Voyager Edge ↗</a>
+					<a href="https://voyagersuite.com" target="_blank" rel="noopener noreferrer">Voyager Suite ↗</a>
+					<a href="https://nexartis.ai" target="_blank" rel="noopener noreferrer">Nexartis.ai ↗</a>
+					<a href="https://ocmeco.org" target="_blank" rel="noopener noreferrer">OCME Portal ↗</a>
+					<a href="https://nexartis.github.io/" target="_blank" rel="noopener noreferrer">Nexartis OSS ↗</a>
+				</div>
+			</div>
+		</footer>
+	</body>
+</html>

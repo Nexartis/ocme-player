@@ -1,5 +1,7 @@
 # OCME Portable Player (`Nexartis/ocme-player`)
 
+> [**Interactive Showcase**](https://nexartis.github.io/ocme-player/) · [**GitHub Repository**](https://github.com/Nexartis/ocme-player) · **MIT License (`v0.1.0-beta.1`)**
+
 MIT-licensed, cross-platform portable player SDK, Liquid Glass Web Component (`<ocme-player>`), Svelte 5 adapter (`@ocme/player-svelte`), origin-pinned iframe SDK (`@ocme/player-embed-sdk`), canonical schemas (`@ocme/player-schemas`), and cookieless Cloudflare embed edge (`apps/embed-edge`) for the **Open Commercial Media Ecosystem (OCME)**.
 
 ## Packages
@@ -21,3 +23,13 @@ pnpm run validate
 ```
 
 See [docs/PORTABLE-PLAYER-STRATEGY-REPORT.md](./docs/PORTABLE-PLAYER-STRATEGY-REPORT.md) for the full architecture report, 3-round SoTA research synthesis, 3-round Board Review resolutions, and rollout roadmap.
+
+## Ecosystem Pipeline
+
+`ocme-player` serves portable web & iframe playback across the open creator-to-broadcast Nexartis & OCME stack:
+
+- [**Open Creator Studio (`v0.4.0`)**](https://nexartis.github.io/open-creator-studio/) — Local AI music & video authoring with C2PA credentials & 10,000-bps split sheets.
+- [**AIMVS Showrunner Media Studio (`v1.0.0`)**](https://nexartis.github.io/showrunner-media-studio/) — 24/7 OCME broadcast programming & Show Wheel compilation.
+- [**Omarchy Rocks (`v2.4.0`)**](https://nexartis.github.io/omarchy-rocks/) — Native C++20 / Qt 6 Wayland broadcast & E2EE vault player (`38 bezz_*` tools, RAM-only `VaultStreamProxy`).
+- [**OmarchyKit (`v0.3.2`)**](https://nexartis.github.io/omarchy-kit/) & [**Voyager Edge (`v1.2.0`)**](https://nexartis.github.io/voyager-edge/) — Post-quantum Linux SDK and six MIT zero-knowledge trust-boundary Workers.
+- [**OCME Portal (`ocmeco.org`)**](https://ocmeco.org) · [**Nexartis Cognition (`nexartis.ai`)**](https://nexartis.ai) · [**Voyager Suite (`voyagersuite.com`)**](https://voyagersuite.com)
