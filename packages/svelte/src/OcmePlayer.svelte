@@ -20,6 +20,8 @@
     locale = 'en',
     webmcp = 'off',
     shortcuts = 'on',
+    dismissable = false,
+    dismissed = false,
     workerPath,
     poster,
     manifest,
@@ -32,6 +34,8 @@
     onchannelchange,
     onerror,
     onexpand,
+    ondismiss,
+    onrestore,
     children
   }: {
     mode?: PlayerSurfaceMode;
@@ -42,6 +46,8 @@
     locale?: 'en' | 'es';
     webmcp?: WebMcpMode;
     shortcuts?: 'on' | 'off';
+    dismissable?: boolean;
+    dismissed?: boolean;
     workerPath?: string;
     poster?: string;
     manifest?: OcmePlaybackManifestV1;
@@ -54,6 +60,8 @@
     onchannelchange?: (detail: unknown) => void;
     onerror?: (detail: unknown) => void;
     onexpand?: () => void;
+    ondismiss?: () => void;
+    onrestore?: () => void;
     children?: import('svelte').Snippet;
   } = $props();
 
@@ -66,6 +74,8 @@
   $effect(() => {
     if (!el) return;
     el.collapsed = collapsed;
+    el.dismissable = dismissable;
+    el.dismissed = dismissed;
     if (manifest !== undefined) el.manifest = manifest;
     if (config !== undefined) el.config = config;
     if (channels !== undefined) el.channels = channels;
@@ -81,6 +91,8 @@
   bind:this={el}
   {mode}
   collapsed={collapsed ? 'true' : 'false'}
+  dismissable={dismissable ? 'true' : 'false'}
+  dismissed={dismissed ? 'true' : 'false'}
   skin={typeof skin === 'string' ? skin : undefined}
   {channel}
   bootstrap-url={bootstrapUrl}
@@ -97,6 +109,8 @@
   onocme-channel-change={(e: CustomEvent) => onchannelchange?.(e.detail)}
   onocme-error={(e: CustomEvent) => onerror?.(e.detail)}
   onocme-expand={() => onexpand?.()}
+  onocme-dismiss={() => ondismiss?.()}
+  onocme-restore={() => onrestore?.()}
 >
   {@render children?.()}
 </ocme-player>

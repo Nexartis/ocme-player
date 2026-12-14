@@ -16,7 +16,8 @@ import {
   normalizeMimeType,
   parseOcmeChannelV2,
   parseOcmePlaybackManifestV1,
-  parseOcmePlayerConfigV1
+  parseOcmePlayerConfigV1,
+  sortOcmeChannels
 } from '../src/runtime.js';
 import {
   OcmeSkinV2Schema,
@@ -227,5 +228,38 @@ describe('@ocme/player-schemas', () => {
         payload: { slug: 'https://evil.com' }
       })
     ).toBeNull();
+  });
+
+  it('parses and sorts CH 10 (channel-10, eacctv.com, #39ff88) alongside CH 01–CH 09', () => {
+    const ch10 = parseOcmeChannelV2({
+      id: 'channel-a5de8e9b-5b39-45c5-b694-0de597c815d9',
+      name: 'Channel 10',
+      shortName: 'CH 10',
+      slug: 'channel-10',
+      channelNumber: 10,
+      sortOrder: 10,
+      directoryVisibility: 'public',
+      status: 'active',
+      publicOrigin: 'https://eacctv.com',
+      branding: { accentColor: '#39FF88' }
+    });
+    const ch1 = parseOcmeChannelV2({
+      id: 'channel-45b16b46-d3ae-4622-9700-9c54d85189d8',
+      name: 'The AI Music and Video Channel',
+      slug: 'mvc',
+      channelNumber: 1,
+      sortOrder: 1,
+      directoryVisibility: 'public',
+      status: 'active',
+      publicOrigin: 'https://www.musicvideochannel.ai',
+      branding: { accentColor: '#818CF8' }
+    });
+    expect(ch10).not.toBeNull();
+    expect(ch10?.displayNumber).toBe('CH 10');
+    expect(ch10?.hlsMasterUrl).toBe('https://eacctv.com/api/hls/channel/master.m3u8');
+    expect(ch10?.branding.accentColor).toBe('#39ff88');
+    expect(contrastRatio(ch10!.branding.accentColor!, '#090a10')).toBeGreaterThanOrEqual(4.5);
+    const sorted = sortOcmeChannels([ch10!, ch1!]);
+    expect(sorted.map((c) => c.slug)).toEqual(['mvc', 'channel-10']);
   });
 });

@@ -1,8 +1,15 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ocme-embed-edge",
+  "account_id": "80b6115de50fb9c334e34502dcab401d",
   "main": "src/index.ts",
   "compatibility_date": "2026-04-01",
+  "routes": [
+    {
+      "pattern": "embed.ocmeco.org",
+      "custom_domain": true
+    }
+  ],
   "assets": {
     "directory": "./public",
     "binding": "ASSETS"

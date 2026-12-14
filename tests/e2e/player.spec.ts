@@ -165,6 +165,7 @@ test.describe('OCME Portable Player E2E Matrix', () => {
       };
       p2.id = 'p2';
       p2.setAttribute('mode', 'mini-dock');
+      p2.setAttribute('dismissable', 'true');
       p2.setAttribute('allow-local-dev', 'true');
       p2.setMuted(false);
       p2.manifest = {
@@ -185,6 +186,13 @@ test.describe('OCME Portable Player E2E Matrix', () => {
       const v2 = document.getElementById('p2')?.shadowRoot?.querySelector('video');
       return v2 && !v2.paused && v1 && v1.paused;
     });
+
+    // Dismiss & restore mini-dock p2 via Hide button and compact Show Live TV pill
+    const p2 = page.locator('#p2');
+    await p2.locator('[data-testid="ocme-mini-dismiss-btn"]').click();
+    await expect(p2.locator('[data-testid="ocme-mini-restore-pill"]')).toBeVisible();
+    await p2.locator('[data-testid="ocme-mini-restore-pill"]').click();
+    await expect(p2.locator('[data-testid="ocme-mini-restore-pill"]')).toBeHidden();
 
     // Open Guide & Non-Destructive Peeker on CH 03 (coming_soon) -> must NOT fetch stream
     await p1.locator('.hud [data-act="guide"]').click();

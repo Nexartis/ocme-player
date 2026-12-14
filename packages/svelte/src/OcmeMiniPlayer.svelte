@@ -13,6 +13,8 @@
     bootstrapUrl,
     channel,
     collapsed = true,
+    dismissable = false,
+    dismissed = false,
     skin = 'ocme-liquid-glass',
     heroSentinelSelector,
     channels,
@@ -30,6 +32,8 @@
     bootstrapUrl?: string;
     channel?: string;
     collapsed?: boolean;
+    dismissable?: boolean;
+    dismissed?: boolean;
     skin?: string | OcmeSkinV2;
     heroSentinelSelector?: string;
     channels?: OcmeChannelV2[];
@@ -43,6 +47,8 @@
     onchannelchange?: (detail: unknown) => void;
     onerror?: (detail: unknown) => void;
     onexpand?: () => void;
+    ondismiss?: () => void;
+    onrestore?: () => void;
   } = $props();
 
   let wrapper: ReturnType<typeof OcmePlayer> | undefined = $state();
@@ -62,6 +68,8 @@
   bind:this={wrapper}
   mode="mini-dock"
   {collapsed}
+  {dismissable}
+  {dismissed}
   {bootstrapUrl}
   {channel}
   {skin}
@@ -76,4 +84,6 @@
   {onchannelchange}
   {onerror}
   {onexpand}
+  {ondismiss}
+  {onrestore}
 />

@@ -30,4 +30,10 @@ describe('@ocme/player-web', () => {
     expect(BASE_PLAYER_CSS).toContain('.seek-ripple');
     expect(BASE_PLAYER_CSS).toContain('@container ocme-stage (min-width: 1280px)');
   });
+
+  it('supports dismissable mini-dock attributes and compact restore pill styling', () => {
+    expect(OcmePlayerElement.observedAttributes).toContain('dismissable');
+    expect(OcmePlayerElement.observedAttributes).toContain('dismissed');
+    expect(BASE_PLAYER_CSS).toContain('.mini-restore-pill');
+  });
 });

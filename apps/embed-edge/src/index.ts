@@ -24,7 +24,18 @@ export interface Env {
   ALLOW_LOCAL_DEV?: string;
 }
 
-const KNOWN_CHANNEL_SLUGS = new Set<string>(['mvc', 'dirt-surf-snow', 'livewell-channel']);
+const KNOWN_CHANNEL_SLUGS = new Set<string>([
+  'mvc',
+  'dirt-surf-snow',
+  'livewell-channel',
+  'the-sound-room',
+  'solunaria',
+  'desert-shack',
+  'eacc-tv',
+  'ensenada-beach',
+  'broadcastcubi-showcase',
+  'channel-10'
+]);
 let hourlySalt = '';
 let hourlySaltBucket = 0;
 const burstMap = new Map<string, { count: number; windowStart: number }>();
@@ -226,6 +237,16 @@ export function createApp() {
     });
   });
 
+  // 0. Health check
+  app.get('/api/health', (c) => {
+    const canonicalOrigin = c.env?.EMBED_CANONICAL_ORIGIN || 'https://embed.ocmeco.org';
+    return c.json(
+      { ok: true, service: 'ocme-embed-edge', canonicalOrigin },
+      200,
+      { 'Cache-Control': 'no-store' }
+    );
+  });
+
   // 1. Studio / Switchboard UI (zero inline CSS/JS)
   app.get('/', (c) => {
     const allowLocalDev = c.env?.ALLOW_LOCAL_DEV === '1';
@@ -258,6 +279,13 @@ export function createApp() {
               <option value="mvc">CH 01 · The AI Music and Video Channel</option>
               <option value="dirt-surf-snow">CH 02 · Action! Dirt, Surf, Snow</option>
               <option value="livewell-channel">CH 03 · The Live Well Channel</option>
+              <option value="the-sound-room">CH 04 · The Sound Room</option>
+              <option value="solunaria">CH 05 · The Deep Archive</option>
+              <option value="desert-shack">CH 06 · Desert Shack</option>
+              <option value="eacc-tv">CH 07 · E/ACC TV</option>
+              <option value="ensenada-beach">CH 08 · Ensenada Beach</option>
+              <option value="broadcastcubi-showcase">CH 09 · Broadcast Cubi Showcase</option>
+              <option value="channel-10">CH 10 · Channel 10</option>
             </select>
           </label>
           <label class="field">Surface Mode
@@ -465,7 +493,7 @@ export function createApp() {
   });
 
   // 5. Cached Bootstrap Projection
-  app.get('/api/v1/bootstrap', async (c) => {
+  const handleBootstrap = async (c: import('hono').Context<{ Bindings: Env }>) => {
     const data = await fetchBootstrapData(c.env ?? {});
     const body = JSON.stringify({
       success: true,
@@ -502,7 +530,9 @@ export function createApp() {
         Vary: 'Accept-Encoding'
       }
     });
-  });
+  };
+  app.get('/api/v1/bootstrap', handleBootstrap);
+  app.get('/api/bootstrap.json', handleBootstrap);
 
   // 6. Non-Settlement QoE Telemetry Sink (Analytics Engine only, zero D1/KV, <= 4 KB)
   app.post('/api/v1/telemetry', async (c) => {

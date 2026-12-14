@@ -57,6 +57,8 @@ export class OcmePlayerElement extends BaseHTMLElement {
     return [
       'mode',
       'collapsed',
+      'dismissable',
+      'dismissed',
       'skin',
       'channel',
       'bootstrap-url',
@@ -94,7 +96,11 @@ export class OcmePlayerElement extends BaseHTMLElement {
   private statsOpen = false;
   private paletteOpen = false;
   private paletteQuery = '';
+  private miniDismissable = false;
   private miniDismissed = false;
+  private sentinelHidden = false;
+  private miniDismissBtn!: HTMLButtonElement;
+  private miniRestoreBtn!: HTMLButtonElement;
   private lastFocusedBeforeModal: HTMLElement | null = null;
   private sprites: SpriteCue[] = [];
   private loadedSpriteUrl = '';
@@ -192,8 +198,15 @@ export class OcmePlayerElement extends BaseHTMLElement {
     if (!this.controller) return;
     if (name === 'mode' && newVal) {
       this.controller.setMode(newVal as PlayerSurfaceMode);
+      this.syncMiniDismissUi();
     } else if (name === 'collapsed') {
       this.controller.setCollapsed(newVal !== null && newVal !== 'false' && newVal !== '0');
+    } else if (name === 'dismissable') {
+      this.miniDismissable = newVal !== null && newVal !== 'false' && newVal !== '0';
+      this.syncMiniDismissUi();
+    } else if (name === 'dismissed') {
+      const next = newVal !== null && newVal !== 'false' && newVal !== '0';
+      this.setMiniDismissedState(next, false);
     } else if (name === 'skin' && newVal) {
       this.controller.setSkin(newVal);
     } else if (name === 'locale' && (newVal === 'en' || newVal === 'es')) {
@@ -245,6 +258,31 @@ export class OcmePlayerElement extends BaseHTMLElement {
   get collapsed(): boolean {
     return this.controller?.getState().collapsed ?? false;
   }
+  set dismissable(val: boolean | string) {
+    const next =
+      typeof val === 'string'
+        ? val !== 'false' && val !== '0' && val !== ''
+        : Boolean(val);
+    this.miniDismissable = next;
+    const attrVal = next ? 'true' : 'false';
+    if (this.getAttribute('dismissable') !== attrVal) {
+      this.setAttribute('dismissable', attrVal);
+    }
+    this.syncMiniDismissUi();
+  }
+  get dismissable(): boolean {
+    return this.miniDismissable;
+  }
+  set dismissed(val: boolean | string) {
+    const next =
+      typeof val === 'string'
+        ? val !== 'false' && val !== '0' && val !== ''
+        : Boolean(val);
+    this.setMiniDismissedState(next, false);
+  }
+  get dismissed(): boolean {
+    return this.miniDismissed;
+  }
   get playerController(): OcmePlayerController | null {
     return this.controller;
   }
@@ -288,11 +326,48 @@ export class OcmePlayerElement extends BaseHTMLElement {
     if (!target) return;
     this.sentinelObserver = new IntersectionObserver((entries) => {
       const visible = entries.some((e) => e.isIntersecting);
-      if (this.controller?.getState().mode === 'mini-dock') {
-        this.stageEl.classList.toggle('mini-hidden', visible || this.miniDismissed);
-      }
+      this.sentinelHidden = visible;
+      this.syncMiniDismissUi();
     });
     this.sentinelObserver.observe(target);
+  }
+
+  private syncMiniDismissUi(): void {
+    const mode =
+      this.controller?.getState().mode ??
+      ((this.getAttribute('mode') as PlayerSurfaceMode) || 'cinema');
+    const isMini = mode === 'mini-dock';
+    const stageHidden = isMini && (this.sentinelHidden || this.miniDismissed);
+    this.stageEl?.classList.toggle('mini-hidden', stageHidden);
+    if (this.miniRestoreBtn) {
+      this.miniRestoreBtn.hidden = !(
+        isMini &&
+        this.miniDismissable &&
+        this.miniDismissed &&
+        !this.sentinelHidden
+      );
+    }
+  }
+
+  private setMiniDismissedState(next: boolean, emitEvent: boolean): void {
+    const changed = next !== this.miniDismissed;
+    this.miniDismissed = next;
+    const attrVal = next ? 'true' : 'false';
+    if (this.getAttribute('dismissed') !== attrVal) {
+      this.setAttribute('dismissed', attrVal);
+    }
+    if (next) {
+      this.controller?.pause();
+    }
+    this.syncMiniDismissUi();
+    if (emitEvent && changed) {
+      this.dispatchEvent(
+        new CustomEvent(next ? 'ocme-dismiss' : 'ocme-restore', {
+          bubbles: true,
+          composed: true
+        })
+      );
+    }
   }
 
   private ensureController(): void {
@@ -305,6 +380,12 @@ export class OcmePlayerElement extends BaseHTMLElement {
           : collapsedAttr === 'true';
       const locale = (this.getAttribute('locale') as OcmeLocale) || 'en';
       const skinId = this.getAttribute('skin') || 'ocme-liquid-glass';
+      const dismissableAttr = this.getAttribute('dismissable');
+      this.miniDismissable =
+        dismissableAttr !== null && dismissableAttr !== 'false' && dismissableAttr !== '0';
+      const dismissedAttr = this.getAttribute('dismissed');
+      this.miniDismissed =
+        dismissedAttr !== null && dismissedAttr !== 'false' && dismissedAttr !== '0';
       const workerPath = this.getAttribute('worker-path') || undefined;
       const allowLocalDev = this.hasAttribute('allow-local-dev') && this.getAttribute('allow-local-dev') !== 'false';
 
@@ -440,7 +521,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
             <button type="button" class="btn" data-act="next" aria-label="Next channel">${ICONS.next}</button>
             <button type="button" class="btn" data-act="mute" aria-label="Mute or Unmute">${ICONS.muted}</button>
             <button type="button" class="btn" data-act="expand-mini" aria-label="Expand player">${ICONS.expand}</button>
-            <button type="button" class="btn" data-act="dismiss-mini" aria-label="Dismiss mini player">${ICONS.close}</button>
+            <button type="button" class="btn" data-act="dismiss-mini" data-testid="ocme-mini-dismiss-btn" aria-label="Hide Live TV">${ICONS.close}</button>
           </div>
         </div>
 
@@ -493,6 +574,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
           </div>
         </div>
       </div>
+      <button type="button" class="mini-restore-pill glass" data-act="restore-mini" data-testid="ocme-mini-restore-pill" aria-label="Show Live TV" hidden><span class="live-dot"></span><span>Show Live TV</span></button>
     `;
 
     this.stageEl = root.querySelector('.stage')!;
@@ -542,8 +624,11 @@ export class OcmePlayerElement extends BaseHTMLElement {
     this.provBtn = root.querySelector('.hud [data-act="provenance"]')!;
     this.statsBtn = root.querySelector('[data-act="stats"]')!;
     this.goLiveBtn = root.querySelector('[data-act="golive"]')!;
+    this.miniDismissBtn = root.querySelector('[data-act="dismiss-mini"]')!;
+    this.miniRestoreBtn = root.querySelector('[data-act="restore-mini"]')!;
 
     this.bindUiEvents(root);
+    this.syncMiniDismissUi();
   }
 
   private bindUiEvents(root: ShadowRoot): void {
@@ -698,9 +783,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
           this.dispatchEvent(new CustomEvent('ocme-expand', { bubbles: true, composed: true }));
           break;
         case 'dismiss-mini':
-          this.miniDismissed = true;
-          this.stageEl.classList.add('mini-hidden');
-          this.controller.pause();
+          this.setMiniDismissedState(true, true);
           break;
         case 'retry':
           if (this.controller.getState().activeChannel) {
@@ -710,6 +793,10 @@ export class OcmePlayerElement extends BaseHTMLElement {
           }
           break;
       }
+    });
+
+    this.miniRestoreBtn.addEventListener('click', () => {
+      this.setMiniDismissedState(false, true);
     });
 
     this.volSlider.addEventListener('input', () => {
@@ -1236,7 +1323,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
         this.setAttribute('collapsed', attrVal);
       }
     }
-    this.stageEl.classList.toggle('mini-hidden', s.mode === 'mini-dock' && this.miniDismissed);
+    this.syncMiniDismissUi();
 
     // Zap canvas clears on playing
     if (s.isPlaying) {

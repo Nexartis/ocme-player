@@ -8,7 +8,7 @@
 
 ## 1. Executive Summary
 
-The Open Commercial Media Ecosystem (OCME) v2 network spans linear 24/7 broadcasters (`core-cubi-broadcaster-v2`, `musicvideochannel-ai`, `djsquircle-broadcaster-cubi-v2`, channels `CH 01`–`CH 09`), showrunner studios (`core-cubi-showrunner-v2`, `musicvideoshow-ai`), creator hubs (`core-cubi-creator-v2`, `djsquircle-com`), native Omarchy Linux desktops (`omarchy-rocks` / `aimvc-omarchy`), and the central switchboard (`ocmeco-org` + `ocmeregistry-com`).
+The Open Commercial Media Ecosystem (OCME) v2 network spans linear 24/7 broadcasters (`core-cubi-broadcaster-v2`, `musicvideochannel-ai`, `djsquircle-broadcaster-cubi-v2`, channels `CH 01`–`CH 10`), showrunner studios (`core-cubi-showrunner-v2`, `musicvideoshow-ai`), creator hubs (`core-cubi-creator-v2`, `djsquircle-com`), native Omarchy Linux desktops (`omarchy-rocks` / `aimvc-omarchy`), and the central switchboard (`ocmeco-org` + `ocmeregistry-com`).
 
 Before this initiative, OCME suffered from **9 fragmented, non-portable player implementations** totaling **5,383+ lines of duplicated Svelte/HLS/Vidstack code**:
 - `musicvideochannel-ai`: Svelte 4 `VideoPlayer.svelte` (browser-native `<video controls>`), Svelte 5 `HeroStreamPlayer.svelte` (`object-cover` cropping 16:9 titles, empty `<track>`), `BroadcastPreviewPlayer.svelte`, plus `StreamEmbedCode.svelte` recommending `<iframe src=".../channel">` which leaks full site navigation and footer chrome.
@@ -74,11 +74,11 @@ Both Round 3 ratifiers issued **`RATIFIED WITH CONDITIONS`**, resolving the fina
 1. **Wave 1 — Beta Foundation (`Nexartis/ocme-player`, COMPLETE in Beta v0.1.0-beta.1):**
    - Clean-room MIT monorepo (`packages/schemas`, `core`, `web`, `svelte`, `embed-sdk`, `apps/embed-edge`, `examples/sveltekit-ssr-smoke`), deterministic `ffmpeg` + Playwright E2E + live production read-only smoke test.
 2. **Wave 2 — Origin Prerequisites & Control Plane (`docs/migrations/`):**
-   - Deploy `embed.ocmeco.org` Cloudflare Worker (`apps/embed-edge`).
-   - Land `01-ocmeco-org-control-plane.md` (fix `tv-guide-aggregator.ts:259`, ship `/api/public/player-bootstrap.json`, Admin Switchboard UI).
+   - Deployed `embed.ocmeco.org` Cloudflare Worker (`apps/embed-edge`, serving all 10 live channels `CH 01`–`CH 10`).
+   - Land `01-ocmeco-org-control-plane.md` (fix `tv-guide-aggregator.ts`, ship `/api/public/player-bootstrap.json`, Admin Switchboard UI, separate Corner Mini-Player with Hide/Show pill + `/tv-guide` Cinema Stage).
    - Land `03-creator-v2-origin-and-player.md` (remove `Vary: Range` edge-cache killer, add CORS on `/media/public/*` and `/api/telemetry/[contentDid]`).
    - Land `04-showrunner-v2-and-registry.md` (Showrunner `/hls/*` & `/wheel/stream` CORS + `caches.default`, Registry `reservations[]` + `CDN-Cache-Control`).
-   - Land `02-broadcaster-v2-origin-and-player.md` (expose `X-HLS-Go-Live`, fix `serveSimplifiedMaster()`, migrate all 9 sites to `@ocme/player-svelte`, tighten `frame-ancestors`).
+   - Land `02-broadcaster-v2-origin-and-player.md` (expose `X-HLS-Go-Live`, fix `serveSimplifiedMaster()`, migrate all 10 channel sites to `@ocme/player-svelte`, tighten `frame-ancestors`).
 3. **Wave 3 — Cross-Platform Native Parity:**
    - Upgrade `aimvc-omarchy` (`omarchy-rocks`) `SkinManager` to dual v1/v2 parsing consuming `ocme-skin-v2.schema.json` + `player-bootstrap.json`.
    - Ship `ocme-player-apple` (Swift/AVPlayer) and `ocme-player-android` (Kotlin/Media3) consuming published JSON Schemas + golden fixtures.

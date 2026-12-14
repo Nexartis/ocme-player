@@ -76,4 +76,39 @@ describe('@ocme/embed-edge', () => {
     expect(ok.status).toBe(204);
     expect(JSON.stringify(written)).toContain('__unknown__');
   });
+
+  it('serves /api/health, embeds /ch/channel-10, and keeps all 10 slugs unbucketed in telemetry', async () => {
+    const health = await app.request('https://embed.ocmeco.org/api/health');
+    expect(health.status).toBe(200);
+    const hJson = (await health.json()) as { ok: boolean; service: string };
+    expect(hJson.ok).toBe(true);
+    expect(hJson.service).toBe('ocme-embed-edge');
+
+    const ch10 = await app.request('https://embed.ocmeco.org/ch/channel-10');
+    expect(ch10.status).toBe(200);
+
+    const written: unknown[] = [];
+    const tel = await app.request(
+      'https://embed.ocmeco.org/api/v1/telemetry',
+      {
+        method: 'POST',
+        headers: { Origin: 'https://embed.ocmeco.org', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schemaVersion: 1,
+          event: 'startup',
+          surfaceMode: 'embed',
+          targetType: 'channel',
+          targetId: 'channel-10',
+          playerVersion: '0.1.0-beta.1',
+          startupMs: 220
+        })
+      },
+      {
+        AE: { writeDataPoint: (pt) => written.push(pt) }
+      }
+    );
+    expect(tel.status).toBe(204);
+    expect(JSON.stringify(written)).toContain('channel-10');
+    expect(JSON.stringify(written)).not.toContain('__unknown__');
+  });
 });

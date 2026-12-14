@@ -153,6 +153,37 @@ export const BASE_PLAYER_CSS = `
   transform: translate3d(0, 16px, 0) scale(0.96);
   transition: opacity 200ms var(--_ease-glass), transform 220ms var(--_ease-glass), visibility 0s linear 220ms;
 }
+.mini-restore-pill {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--ocme-dock-offset-bottom, 0px));
+  z-index: 9991;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,0.2);
+  background: rgba(14, 16, 26, 0.9);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  color: var(--_skin-ink, #f3f5f8);
+  font-family: var(--_skin-font-sans, system-ui, -apple-system, sans-serif);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.16), 0 14px 36px rgba(0,0,0,0.55);
+  transition: transform 180ms var(--_ease-glass), border-color 180ms var(--_ease-glass);
+}
+.mini-restore-pill:hover {
+  border-color: var(--_accent);
+  transform: translate3d(0, -1px, 0);
+}
+.mini-restore-pill:focus-visible {
+  outline: 2px solid var(--_accent);
+  outline-offset: 2px;
+}
 .stage.mode-audio-card {
   aspect-ratio: auto;
   min-height: 148px;
@@ -1179,6 +1210,11 @@ export const BASE_PLAYER_CSS = `
     min-width: 34px;
     min-height: 34px;
     padding: 0 7px;
+  }
+  .hud .btn.btn-accent,
+  .hud [data-act="play"] {
+    min-width: 44px;
+    min-height: 44px;
   }
   .controls-left, .controls-right {
     gap: 2px;
