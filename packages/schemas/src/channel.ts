@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MIT
 import { asObj, cleanStr } from './helpers.js';
-import { isSafeRasterUrl, normalizeHttpsOrigin, normalizeHttpsUrl } from './url-safety.js';
+import {
+  isSafeRasterUrl,
+  isValidChannelSlug,
+  normalizeHttpsOrigin,
+  normalizeHttpsUrl
+} from './url-safety.js';
 import { parseOpaqueHex6 } from './contrast.js';
 
 export type OcmeChannelVisibility = 'public' | 'coming_soon' | 'unlisted' | 'hidden';
@@ -136,6 +141,7 @@ export function parseOcmeChannelV2(
   const id = cleanStr(r.id, 128);
   const name = cleanStr(r.name, 160);
   const slugStr = cleanStr(r.slug, 80).toLowerCase();
+  if (slugStr && !isValidChannelSlug(slugStr)) return null;
   const slug: string | null = slugStr || (isComingSoon ? null : '');
   if (!id || !name || (!slug && !isComingSoon)) return null;
 

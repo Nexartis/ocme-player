@@ -69,6 +69,7 @@ export class OcmeMediaEngine {
   private lastProgressAt = 0;
   private isAirPlaying = false;
   private loadGeneration = 0;
+  private hasStartedLoad = false;
   private userPaused = false;
   private pausedAtMs = 0;
   private suppressNativePause = false;
@@ -153,22 +154,27 @@ export class OcmeMediaEngine {
     const wasPaused = this.userPaused || this.pausedAtMs > 0;
     this.userPaused = false;
     this.pausedAtMs = 0;
-    if (!wasPaused || !this.currentOptions?.isLive) return;
 
     if (this.hls) {
-      this.hls.startLoad(-1);
-      const syncPos = this.hls.liveSyncPosition;
-      if (
-        typeof syncPos === 'number' &&
-        Number.isFinite(syncPos) &&
-        syncPos > (this.media.currentTime || 0) + 1.5
-      ) {
-        this.media.currentTime = syncPos;
+      const isLive = Boolean(this.currentOptions?.isLive);
+      if (!this.hasStartedLoad || (wasPaused && isLive)) {
+        this.hasStartedLoad = true;
+        this.hls.startLoad(isLive ? -1 : 0);
+      }
+      if (wasPaused && isLive) {
+        const syncPos = this.hls.liveSyncPosition;
+        if (
+          typeof syncPos === 'number' &&
+          Number.isFinite(syncPos) &&
+          syncPos > (this.media.currentTime || 0) + 1.5
+        ) {
+          this.media.currentTime = syncPos;
+        }
       }
       return;
     }
 
-    if (this.currentOptions.type === 'hls') {
+    if (wasPaused && this.currentOptions?.isLive && this.currentOptions.type === 'hls') {
       const safeReload = this.resolveSafeReloadUrl();
       if (safeReload) {
         this.reloadNativeSrc(safeReload);
@@ -201,7 +207,7 @@ export class OcmeMediaEngine {
       this.callbacks.onError('ERR_SSRF_BLOCKED', 'Blocked unsafe stream URL', true);
       return;
     }
-    this.currentOptions = options;
+    this.currentOptions = { ...options, url: safeUrl };
 
     this.media.muted = options.muted;
     this.media.removeAttribute('disableremoteplayback');
@@ -222,7 +228,6 @@ export class OcmeMediaEngine {
 
     if (isSafariNativeHlsPreferred()) {
       this.reloadNativeSrc(safeUrl);
-      this.startWatchdog();
       if (options.autoplay) await this.tryAutoplay(gen);
       return;
     }
@@ -316,6 +321,7 @@ export class OcmeMediaEngine {
         }));
         this.callbacks.onLevels(levels, hls.currentLevel);
         if (!this.userPaused) {
+          this.hasStartedLoad = true;
           hls.startLoad(options.isLive ? -1 : 0);
           if (options.autoplay) void this.tryAutoplay(gen);
         }
@@ -448,6 +454,7 @@ export class OcmeMediaEngine {
         queueMicrotask(() => {
           if (this.hls !== hls || this.disposed || gen !== this.loadGeneration || this.userPaused) return;
           this.media.currentTime = targetTime;
+          this.hasStartedLoad = true;
           hls.startLoad(targetTime);
           void this.tryAutoplay(gen);
         });
@@ -473,6 +480,7 @@ export class OcmeMediaEngine {
     if (active && !this.userPaused) {
       const gen = this.loadGeneration;
       if (this.hls && !this.media.paused) {
+        this.hasStartedLoad = true;
         this.hls.startLoad(this.currentOptions?.isLive ? -1 : 0);
       }
       if (!this.media.paused) {
@@ -487,17 +495,19 @@ export class OcmeMediaEngine {
 
   private resolveSafeReloadUrl(): string | null {
     if (!this.currentOptions) return null;
-    const raw = this.currentOptions.url;
+    const allowLocalDev = this.currentOptions.allowLocalDev === true;
+    const safeBase = normalizeHttpsUrl(this.currentOptions.url, { allowLocalDev });
+    if (!safeBase) return null;
     if (!this.hls && this.currentOptions.isLive) {
       try {
-        const u = new URL(raw);
+        const u = new URL(safeBase);
         u.searchParams.set('_live', String(Date.now()));
-        return normalizeHttpsUrl(u.toString(), { allowLocalDev: this.currentOptions.allowLocalDev === true });
+        return normalizeHttpsUrl(u.toString(), { allowLocalDev });
       } catch {
-        return raw;
+        return null;
       }
     }
-    return raw;
+    return safeBase;
   }
 
   private scheduleManifestRejoin(reason: string): void {
@@ -517,22 +527,23 @@ export class OcmeMediaEngine {
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
       if (this.disposed || !this.currentOptions || gen !== this.loadGeneration || this.userPaused) return;
+      const safeReload = this.resolveSafeReloadUrl();
+      if (!safeReload) return;
       if (this.hls) {
-        this.hls.loadSource(this.currentOptions.url);
+        this.hls.loadSource(safeReload);
+        this.hasStartedLoad = true;
         this.hls.startLoad(this.currentOptions.isLive ? -1 : 0);
       } else {
-        const safeReload = this.resolveSafeReloadUrl();
-        if (safeReload) {
-          this.reloadNativeSrc(safeReload);
-          if (!this.userPaused) {
-            void this.tryAutoplay(gen);
-          }
+        this.reloadNativeSrc(safeReload);
+        if (!this.userPaused) {
+          void this.tryAutoplay(gen);
         }
       }
     }, delayMs);
   }
 
   private startWatchdog(): void {
+    if (!this.hls) return;
     if (this.watchdogTimer) clearInterval(this.watchdogTimer);
     this.lastProgressAt = Date.now();
     this.watchdogTimer = setInterval(() => {
@@ -540,6 +551,7 @@ export class OcmeMediaEngine {
       const idleMs = Date.now() - this.lastProgressAt;
       if (idleMs > 8000 && this.hls) {
         this.lastProgressAt = Date.now();
+        this.hasStartedLoad = true;
         this.hls.startLoad(-1);
       }
     }, 2000);
@@ -548,6 +560,7 @@ export class OcmeMediaEngine {
   jumpToLiveEdge(): void {
     if (this.hls && typeof this.hls.liveSyncPosition === 'number') {
       this.media.currentTime = this.hls.liveSyncPosition;
+      this.hasStartedLoad = true;
       this.hls.startLoad(-1);
     }
   }
@@ -563,19 +576,19 @@ export class OcmeMediaEngine {
     this.retryAttempt = 0;
     if (this.userPaused) return;
     const gen = this.loadGeneration;
+    const safeReload = this.resolveSafeReloadUrl();
+    if (!safeReload) return;
     if (this.hls) {
-      this.hls.loadSource(this.currentOptions.url);
+      this.hls.loadSource(safeReload);
+      this.hasStartedLoad = true;
       this.hls.startLoad(this.currentOptions.isLive ? -1 : 0);
       if (this.media.paused && !this.userPaused) {
         void this.tryAutoplay(gen);
       }
     } else {
-      const safeReload = this.resolveSafeReloadUrl();
-      if (safeReload) {
-        this.reloadNativeSrc(safeReload);
-        if (!this.userPaused) {
-          void this.tryAutoplay(gen);
-        }
+      this.reloadNativeSrc(safeReload);
+      if (!this.userPaused) {
+        void this.tryAutoplay(gen);
       }
     }
   }
@@ -583,6 +596,7 @@ export class OcmeMediaEngine {
   handleVisibilityChange(visible: boolean): void {
     if (!this.hls || !this.currentOptions?.isLive || this.userPaused) return;
     if (visible && !this.media.paused) {
+      this.hasStartedLoad = true;
       this.hls.startLoad(-1);
     }
   }
@@ -633,6 +647,7 @@ export class OcmeMediaEngine {
 
   teardownPlayback(): void {
     this.loadGeneration++;
+    this.hasStartedLoad = false;
     this.currentOptions = null;
     this.pendingBoundaryRecovery = false;
     this.isTearingDown = true;

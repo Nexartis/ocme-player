@@ -111,4 +111,16 @@ describe('@ocme/embed-edge', () => {
     expect(JSON.stringify(written)).toContain('channel-10');
     expect(JSON.stringify(written)).not.toContain('__unknown__');
   });
+
+  it('constructs studio channel options via safe DOM APIs without innerHTML interpolation', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve, dirname } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const src = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), '../src/client/studio.ts'),
+      'utf8'
+    );
+    expect(src).not.toContain('chSelect.innerHTML');
+    expect(src).toContain("document.createElement('option')");
+  });
 });

@@ -78,6 +78,16 @@ test.describe('OCME Portable Player E2E Matrix', () => {
     await expect(p1.locator('.stats-hud')).toBeVisible();
     await expect(p1.locator('.stats-hud')).toContainText('STATS FOR NERDS');
 
+    // Verify unsafe poster attribute (SVG / non-HTTPS) is blocked by raster/SSRF guard
+    const posterBlocked = await page.evaluate(() => {
+      const el = document.getElementById('p1') as HTMLElement;
+      el.setAttribute('poster', 'https://cdn.example.com/evil.svg');
+      el.setAttribute('locale', 'en'); // trigger re-render
+      const img = el.shadowRoot?.querySelector('img.poster-layer') as HTMLImageElement | null;
+      return img ? img.src : '';
+    });
+    expect(posterBlocked).not.toContain('evil.svg');
+
     // Open Provenance tab & verify Registry Attested (NOT C2PA Verified) + DID copy/verify + 10,000-bps split
     await p1.locator('.hud [data-act="provenance"]').click();
     await expect(p1.locator('.c2pa-registry_attested')).toContainText('OCME Registry Attested');

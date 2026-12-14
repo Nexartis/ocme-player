@@ -75,10 +75,14 @@ async function initStudio(): Promise<void> {
     const channels = await player.playerController!.loadBootstrap(`${location.origin}/api/v1/bootstrap`);
     loadedChannels = channels;
     if (channels.length > 0) {
-      chSelect.innerHTML = channels
-        .filter((c): c is OcmeChannelV2 & { slug: string } => Boolean(c.slug))
-        .map((c) => `<option value="${c.slug}">${c.displayNumber} · ${c.name}</option>`)
-        .join('');
+      chSelect.replaceChildren();
+      for (const c of channels) {
+        if (!c.slug) continue;
+        const opt = document.createElement('option');
+        opt.value = c.slug;
+        opt.textContent = `${c.displayNumber} · ${c.name}`;
+        chSelect.appendChild(opt);
+      }
       statusLine.textContent = `Connected to live OCME directory (${channels.length} channels)`;
     }
   } catch {

@@ -708,4 +708,283 @@ describe('@ocme/player-core v0.3.0 playback hardening & direct-stream mode', () 
     expect(res2?.nowPlaying?.contentDid).toBe('did:webvh:prod.ocmeregistry.com:content:media-2');
     expect(res2?.provenance?.contentDid).toBe('did:webvh:prod.ocmeregistry.com:content:media-2');
   });
+
+  it('prevents stale tuneChannel() from starting now-playing fetch/polling after superseded by loadDirectStream()', async () => {
+    vi.useFakeTimers();
+    const fetchSpy = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const video = createMockVideo();
+    const ctrl = new OcmePlayerController();
+    ctrl.attachMedia(video as unknown as HTMLMediaElement);
+    ctrl.setChannels([
+      {
+        id: 'ch-a',
+        name: 'Channel A',
+        shortName: 'CHA',
+        slug: 'ch-a',
+        tagline: 'Live A',
+        channelNumber: 1,
+        displayNumber: 'CH 01',
+        sortOrder: 1,
+        directoryVisibility: 'public',
+        url: 'https://a.example.com',
+        publicOrigin: 'https://a.example.com',
+        broadcasterDid: '',
+        hlsUrl: 'https://a.example.com/master.m3u8',
+        hlsMasterUrl: 'https://a.example.com/master.m3u8',
+        nowPlayingUrl: 'https://a.example.com/api/now-playing',
+        tvGuideUrl: 'https://a.example.com/tv-guide',
+        isFeatured: false,
+        featuredRank: null,
+        featuredBadge: null,
+        branding: {},
+        version: 2
+      }
+    ]);
+
+    const tunePromise = ctrl.tuneChannel('ch-a');
+    // Immediately supersede with direct stream before tuneChannel awaits engine.load()
+    const directPromise = ctrl.loadDirectStream({
+      hlsUrl: 'https://direct.example.com/master.m3u8',
+      channelName: 'Direct Override'
+    });
+    await Promise.all([tunePromise, directPromise]);
+    vi.advanceTimersByTime(60_000);
+
+    // Zero now-playing fetches or polling should have fired for superseded ch-a
+    expect(fetchSpy).not.toHaveBeenCalled();
+    ctrl.dispose();
+  });
+
+  it('explicitly resets isPlaying/isBuffering and releases WakeLock on kill-switch, SSRF block, disabled work, and coming_soon teardown', async () => {
+    const releaseMock = vi.fn(async () => {});
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 Chrome/130.0.0.0',
+      wakeLock: {
+        request: vi.fn(async () => ({ release: releaseMock }))
+      }
+    });
+
+    const video = createMockVideo();
+    const ctrl = new OcmePlayerController({ mode: 'cinema' });
+    ctrl.attachMedia(video as unknown as HTMLMediaElement);
+
+    const startPlaying = async () => {
+      await ctrl.loadDirectStream({
+        hlsUrl: 'https://ok.example.com/master.m3u8',
+        channelName: 'OK',
+        isLive: true,
+        autoplay: true,
+        muted: false
+      });
+      video.paused = false;
+      video.dispatch('playing');
+      await Promise.resolve();
+      expect(ctrl.getState().isPlaying).toBe(true);
+    };
+
+    // 1. SSRF block in loadDirectStream
+    await startPlaying();
+    releaseMock.mockClear();
+    await ctrl.loadDirectStream({
+      hlsUrl: 'http://127.0.0.1/internal.m3u8',
+      channelName: 'Blocked'
+    });
+    expect(ctrl.getState().isPlaying).toBe(false);
+    expect(ctrl.getState().isBuffering).toBe(false);
+    expect(releaseMock).toHaveBeenCalled();
+
+    // 2. Kill-switch in tuneChannel
+    ctrl.setConfig({
+      schemaVersion: 1,
+      killSwitch: {
+        global: false,
+        disabledChannels: ['killed-ch'],
+        disabledWorks: ['did:ocme:killed-work']
+      }
+    });
+    ctrl.setChannels([
+      {
+        id: 'ch-killed',
+        name: 'Killed',
+        shortName: 'KILL',
+        slug: 'killed-ch',
+        tagline: 'Killed',
+        channelNumber: 2,
+        displayNumber: 'CH 02',
+        sortOrder: 2,
+        directoryVisibility: 'public',
+        url: 'https://killed.example.com',
+        publicOrigin: 'https://killed.example.com',
+        broadcasterDid: '',
+        hlsUrl: 'https://killed.example.com/master.m3u8',
+        hlsMasterUrl: 'https://killed.example.com/master.m3u8',
+        nowPlayingUrl: 'https://killed.example.com/now',
+        tvGuideUrl: 'https://killed.example.com/guide',
+        isFeatured: false,
+        featuredRank: null,
+        featuredBadge: null,
+        branding: {},
+        version: 2
+      }
+    ]);
+    await startPlaying();
+    releaseMock.mockClear();
+    await ctrl.tuneChannel('killed-ch');
+    expect(ctrl.getState().isPlaying).toBe(false);
+    expect(ctrl.getState().isBuffering).toBe(false);
+    expect(ctrl.getState().error?.code).toBe('ERR_CHANNEL_DISABLED');
+    expect(releaseMock).toHaveBeenCalled();
+
+    // 3. Disabled work in loadManifest
+    await startPlaying();
+    releaseMock.mockClear();
+    await ctrl.loadManifest({
+      schemaVersion: 1,
+      kind: 'creator-work',
+      authStrategy: 'public',
+      status: 'vod',
+      title: 'Killed Work',
+      sources: [{ url: 'https://cdn.example.com/work.m3u8', type: 'hls' }],
+      provenance: {
+        c2paVerificationState: 'none',
+        contentDid: 'did:ocme:killed-work',
+        creators: [],
+        splitState: 'unallocated'
+      }
+    });
+    expect(ctrl.getState().isPlaying).toBe(false);
+    expect(ctrl.getState().isBuffering).toBe(false);
+    expect(ctrl.getState().error?.code).toBe('ERR_WORK_DISABLED');
+    expect(releaseMock).toHaveBeenCalled();
+
+    // 4. coming_soon manifest teardown
+    await startPlaying();
+    releaseMock.mockClear();
+    await ctrl.loadManifest({
+      schemaVersion: 1,
+      kind: 'live-channel',
+      authStrategy: 'public',
+      status: 'coming_soon',
+      title: 'Soon',
+      sources: [],
+      provenance: { c2paVerificationState: 'none', creators: [], splitState: 'dynamic' }
+    });
+    expect(ctrl.getState().isPlaying).toBe(false);
+    expect(ctrl.getState().isBuffering).toBe(false);
+    expect(releaseMock).toHaveBeenCalled();
+
+    ctrl.dispose();
+  });
+
+  it('starts VOD HLS loading on play() when user paused before MANIFEST_PARSED fired', async () => {
+    const video = createMockVideo();
+    const ctrl = new OcmePlayerController();
+    ctrl.attachMedia(video as unknown as HTMLMediaElement);
+
+    await ctrl.loadDirectStream({
+      hlsUrl: 'https://vod.example.com/master.m3u8',
+      channelName: 'VOD Test',
+      isLive: false,
+      autoplay: true,
+      muted: false
+    });
+    const hls = hlsInstances[0]!;
+
+    // User pauses BEFORE MANIFEST_PARSED arrives
+    ctrl.pause();
+    hls.emit(MockHlsInstance.Events.MANIFEST_PARSED, { levels: [] });
+    expect(hls.startLoad).not.toHaveBeenCalled();
+
+    // User clicks play -> must call startLoad(0) for VOD since load was never started
+    ctrl.play();
+    expect(hls.startLoad).toHaveBeenCalledWith(0);
+    expect(video.play).toHaveBeenCalled();
+
+    ctrl.dispose();
+  });
+
+  it('updates programTitle, creatorName, channelCode, and channelName independently without clobbering in updateMetadata()', async () => {
+    const video = createMockVideo();
+    const ctrl = new OcmePlayerController();
+    ctrl.attachMedia(video as unknown as HTMLMediaElement);
+
+    await ctrl.loadDirectStream({
+      hlsUrl: 'https://stream.example.com/master.m3u8',
+      channelName: 'Original Channel',
+      channelCode: 'CH 09',
+      programTitle: 'Original Show',
+      creatorName: 'Original Creator'
+    });
+
+    // Updating channelName alone must NOT clobber programTitle, creatorName, or channelCode
+    ctrl.updateMetadata({ channelName: 'Renamed Channel' });
+    expect(ctrl.getState().manifest?.title).toBe('Original Show');
+    expect(ctrl.getState().manifest?.epg?.nowPlaying?.title).toBe('Original Show');
+    expect(ctrl.getState().manifest?.epg?.nowPlaying?.creatorName).toBe('Original Creator');
+    expect(ctrl.getState().manifest?.subtitle).toBe('CH 09');
+
+    // Updating each field individually updates only that field
+    ctrl.updateMetadata({ programTitle: 'New Show' });
+    expect(ctrl.getState().manifest?.title).toBe('New Show');
+    expect(ctrl.getState().manifest?.epg?.nowPlaying?.title).toBe('New Show');
+    expect(ctrl.getState().manifest?.epg?.nowPlaying?.creatorName).toBe('Original Creator');
+    expect(ctrl.getState().manifest?.subtitle).toBe('CH 09');
+
+    ctrl.updateMetadata({ creatorName: 'New Creator' });
+    expect(ctrl.getState().manifest?.title).toBe('New Show');
+    expect(ctrl.getState().manifest?.epg?.nowPlaying?.creatorName).toBe('New Creator');
+    expect(ctrl.getState().manifest?.subtitle).toBe('CH 09');
+
+    ctrl.updateMetadata({ channelCode: 'CH 1001' });
+    expect(ctrl.getState().manifest?.subtitle).toBe('CH 1001');
+    expect(ctrl.getState().manifest?.title).toBe('New Show');
+    expect(ctrl.getState().manifest?.epg?.nowPlaying?.creatorName).toBe('New Creator');
+
+    ctrl.dispose();
+  });
+
+  it('stores normalized safeUrl, never returns raw unvalidated reload URL, and skips hls-only watchdog on Safari native HLS', async () => {
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+      platform: 'MacIntel',
+      maxTouchPoints: 0
+    });
+    vi.stubGlobal('document', {
+      createElement: () => ({ canPlayType: () => 'probably' })
+    });
+
+    const video = createMockVideo();
+    const engine = new OcmeMediaEngine(video as unknown as HTMLMediaElement, {
+      onPlaying: vi.fn(),
+      onBuffering: vi.fn(),
+      onTimeUpdate: vi.fn(),
+      onLevels: vi.fn(),
+      onAutoplayBlocked: vi.fn(),
+      onRecovering: vi.fn(),
+      onError: vi.fn(),
+      onStatsUpdate: vi.fn()
+    });
+
+    await engine.load({
+      url: '  https://safari.example.com/master.m3u8  ',
+      type: 'hls',
+      isLive: true,
+      autoplay: false,
+      muted: true
+    });
+
+    // Normalized URL stored (no surrounding whitespace) and no hls watchdog interval started
+    expect(video.src).toBe('https://safari.example.com/master.m3u8');
+    expect(setIntervalSpy).not.toHaveBeenCalled();
+
+    // Tampered/invalid URL in currentOptions must return null from resolveSafeReloadUrl()
+    (engine as unknown as { currentOptions: { url: string } }).currentOptions.url = 'javascript:alert(1)';
+    const reloaded = (engine as unknown as { resolveSafeReloadUrl: () => string | null }).resolveSafeReloadUrl();
+    expect(reloaded).toBeNull();
+
+    engine.dispose();
+  });
 });

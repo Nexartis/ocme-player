@@ -589,6 +589,13 @@ export class OcmePlayerController {
     return res.channels;
   }
 
+  private teardownAndStop(extraPatch: Partial<OcmePlayerState> = {}): void {
+    this.engine?.teardownPlayback();
+    this.patch({ isPlaying: false, isBuffering: false, ...extraPatch });
+    this.syncWakeLock();
+    mediaCoordinator.updateMetadata(this.instanceId);
+  }
+
   async tuneChannel(slugOrNumber: string | number): Promise<void> {
     this.directStreamInput = null;
     this.directPrevChannel = undefined;
@@ -610,7 +617,7 @@ export class OcmePlayerController {
       this.state.config.killSwitch.global ||
       (target.slug !== null && this.state.config.killSwitch.disabledChannels?.includes(target.slug))
     ) {
-      this.patch({
+      this.teardownAndStop({
         activeChannel: target,
         error: {
           code: 'ERR_CHANNEL_DISABLED',
@@ -618,7 +625,6 @@ export class OcmePlayerController {
           fatal: true
         }
       });
-      this.engine?.teardownPlayback();
       return;
     }
 
@@ -646,10 +652,12 @@ export class OcmePlayerController {
       error: null
     });
 
-    await this.loadManifest(manifest, { fromChannel: target });
-    const expectedGen = this.manifestGen;
-    void this.refreshActiveNowPlaying(target, expectedGen);
-    this.startNowPlayingPolling(target, expectedGen);
+    const expectedGen = ++this.manifestGen;
+    await this.loadManifest(manifest, { fromChannel: target, preAllocatedGen: expectedGen });
+    if (expectedGen === this.manifestGen && this.state.activeChannel?.id === target.id) {
+      void this.refreshActiveNowPlaying(target, expectedGen);
+      this.startNowPlayingPolling(target, expectedGen);
+    }
   }
 
   async loadDirectStream(input: OcmeDirectStreamInput): Promise<void> {
@@ -665,11 +673,10 @@ export class OcmePlayerController {
 
     const safeUrl = normalizeHttpsUrl(input.hlsUrl, { allowLocalDev: this.allowLocalDev });
     if (!safeUrl) {
-      this.patch({
+      this.teardownAndStop({
         activeChannel: null,
         error: { code: 'ERR_SSRF_BLOCKED', message: 'Blocked unsafe stream URL', fatal: true }
       });
-      this.engine?.teardownPlayback();
       return;
     }
 
@@ -792,24 +799,22 @@ export class OcmePlayerController {
         .filter((a): a is NonNullable<typeof a> => a !== null)
         .slice(0, 12);
 
-      const nextTitle = input.programTitle ?? input.channelName ?? cur.epg?.nowPlaying?.title ?? cur.title;
+      const nextTitle = input.programTitle ?? cur.epg?.nowPlaying?.title ?? cur.title;
       const nextCreator =
-        input.creatorName ?? input.channelName ?? cur.epg?.nowPlaying?.creatorName;
+        input.creatorName !== undefined ? input.creatorName : cur.epg?.nowPlaying?.creatorName;
 
       this.patch({
         ...(input.isLive !== undefined ? { isLive: input.isLive, seekable: !input.isLive } : {}),
         manifest: {
           ...cur,
-          title: nextTitle,
-          ...(input.channelCode !== undefined || input.channelName !== undefined
-            ? { subtitle: input.channelCode ?? input.channelName ?? cur.subtitle }
-            : {}),
+          ...(input.programTitle !== undefined ? { title: input.programTitle } : {}),
+          ...(input.channelCode !== undefined ? { subtitle: input.channelCode } : {}),
           ...(safeArtworkUrl || safePoster ? { posterUrl: safeArtworkUrl ?? safePoster } : {}),
           ...(safeArtwork ? { artwork: safeArtwork } : {}),
           epg: {
             nowPlaying: {
               ...(cur.epg?.nowPlaying ?? { title: nextTitle }),
-              title: nextTitle,
+              ...(input.programTitle !== undefined ? { title: input.programTitle } : {}),
               ...(nextCreator !== undefined ? { creatorName: nextCreator } : {})
             },
             upcoming: cur.epg?.upcoming ?? []
@@ -821,8 +826,13 @@ export class OcmePlayerController {
     mediaCoordinator.updateMetadata(this.instanceId);
   }
 
-  async loadManifest(rawManifest: unknown, options?: { fromChannel?: OcmeChannelV2 }): Promise<void> {
-    this.manifestGen++;
+  async loadManifest(
+    rawManifest: unknown,
+    options?: { fromChannel?: OcmeChannelV2; preAllocatedGen?: number }
+  ): Promise<void> {
+    if (options?.preAllocatedGen === undefined) {
+      this.manifestGen++;
+    }
     this.userPaused = false;
     if (!options?.fromChannel) {
       this.directStreamInput = null;
@@ -837,7 +847,7 @@ export class OcmePlayerController {
       allowLocalDev: this.allowLocalDev
     });
     if (!manifest) {
-      this.patch({
+      this.teardownAndStop({
         ...(!options?.fromChannel ? { activeChannel: null } : {}),
         error: { code: 'ERR_INVALID_MANIFEST', message: 'Invalid playback manifest', fatal: true }
       });
@@ -848,7 +858,7 @@ export class OcmePlayerController {
       manifest.provenance.contentDid &&
       this.state.config.killSwitch.disabledWorks?.includes(manifest.provenance.contentDid)
     ) {
-      this.patch({
+      this.teardownAndStop({
         ...(!options?.fromChannel ? { activeChannel: null } : {}),
         manifest,
         error: {
@@ -857,12 +867,11 @@ export class OcmePlayerController {
           fatal: true
         }
       });
-      this.engine?.teardownPlayback();
       return;
     }
 
     if (manifest.authStrategy === 'omarchy-sentinel-session') {
-      this.patch({
+      this.teardownAndStop({
         ...(!options?.fromChannel ? { activeChannel: null } : {}),
         manifest,
         isLive: manifest.kind === 'live-channel',
@@ -896,7 +905,7 @@ export class OcmePlayerController {
     });
 
     if (manifest.status === 'coming_soon' || manifest.status === 'offline' || manifest.status === 'preparing' || !primary) {
-      this.engine?.teardownPlayback();
+      this.teardownAndStop();
       return;
     }
 

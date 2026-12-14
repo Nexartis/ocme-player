@@ -16,6 +16,7 @@ import {
   type OcmeSkinV2,
   type WebMcpMode,
   isPlayableChannel,
+  isSafeRasterUrl,
   isValidOcmeDid,
   normalizeHttpsUrl
 } from '@ocme/player-schemas/runtime';
@@ -1357,8 +1358,15 @@ export class OcmePlayerElement extends BaseHTMLElement {
     this.nowTitleEl.textContent = title;
     this.nowSubEl.textContent = s.liveLagSec > 0 && s.isLive ? `${sub} · ${s.liveLagSec}s behind edge` : sub;
 
-    // Poster fallback
-    const poster = s.manifest?.posterUrl || this.getAttribute('poster');
+    // Poster fallback (validate attribute URL via SSRF + raster-only guard)
+    const allowLocalDev =
+      this.hasAttribute('allow-local-dev') && this.getAttribute('allow-local-dev') !== 'false';
+    const rawPosterAttr = this.getAttribute('poster');
+    const safePosterAttr =
+      rawPosterAttr && isSafeRasterUrl(rawPosterAttr, allowLocalDev)
+        ? normalizeHttpsUrl(rawPosterAttr, { allowLocalDev })
+        : null;
+    const poster = s.manifest?.posterUrl || safePosterAttr;
     if (poster && !s.isPlaying) {
       if (this.posterImg.src !== poster) this.posterImg.src = poster;
       this.posterImg.classList.add('visible');

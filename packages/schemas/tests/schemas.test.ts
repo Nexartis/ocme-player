@@ -344,6 +344,27 @@ describe('@ocme/player-schemas', () => {
         publicOrigin: 'https://good.example.com'
       })
     ).toBeNull();
+    // Invalid / XSS-bearing slugs must be rejected by parseOcmeChannelV2 (both public and coming_soon)
+    expect(
+      parseOcmeChannelV2({
+        id: 'ch-xss',
+        name: 'XSS Channel',
+        slug: '"><script>alert(1)</script>',
+        channelNumber: 1044,
+        directoryVisibility: 'public',
+        publicOrigin: 'https://good.example.com'
+      })
+    ).toBeNull();
+    expect(
+      parseOcmeChannelV2({
+        id: 'ch-xss-cs',
+        name: 'XSS Coming Soon',
+        slug: 'bad/slug',
+        channelNumber: 1045,
+        directoryVisibility: 'coming_soon',
+        publicOrigin: null
+      })
+    ).toBeNull();
     expect(
       OcmeChannelV2Schema.safeParse({ ...comingSoon, directoryVisibility: 'public' }).success
     ).toBe(false);
