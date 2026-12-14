@@ -1,24 +1,48 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import OcmePlayer from './OcmePlayer.svelte';
-  import type { OcmeChannelV2, OcmePlayerConfigV1, OcmeSkinV2 } from '@ocme/player-schemas/runtime';
+  import type { OcmePlayerState } from '@ocme/player-core';
+  import type {
+    OcmeChannelV2,
+    OcmePlaybackManifestV1,
+    OcmePlayerConfigV1,
+    OcmeSkinV2
+  } from '@ocme/player-schemas/runtime';
 
   let {
     bootstrapUrl,
     channel,
+    collapsed = true,
     skin = 'ocme-liquid-glass',
     heroSentinelSelector,
     channels,
     config,
-    locale = 'en'
+    manifest,
+    workerPath,
+    allowLocalDev = false,
+    locale = 'en',
+    onready,
+    onstate,
+    onchannelchange,
+    onerror,
+    onexpand
   }: {
     bootstrapUrl?: string;
     channel?: string;
+    collapsed?: boolean;
     skin?: string | OcmeSkinV2;
     heroSentinelSelector?: string;
     channels?: OcmeChannelV2[];
     config?: OcmePlayerConfigV1;
+    manifest?: OcmePlaybackManifestV1;
+    workerPath?: string;
+    allowLocalDev?: boolean;
     locale?: 'en' | 'es';
+    onready?: (detail: { version: string }) => void;
+    onstate?: (state: OcmePlayerState) => void;
+    onchannelchange?: (detail: unknown) => void;
+    onerror?: (detail: unknown) => void;
+    onexpand?: () => void;
   } = $props();
 
   let wrapper: ReturnType<typeof OcmePlayer> | undefined = $state();
@@ -28,15 +52,28 @@
       wrapper?.getElement()?.observeHeroSentinel(heroSentinelSelector);
     }
   });
+
+  export function getElement() {
+    return wrapper?.getElement();
+  }
 </script>
 
 <OcmePlayer
   bind:this={wrapper}
   mode="mini-dock"
+  {collapsed}
   {bootstrapUrl}
   {channel}
   {skin}
   {channels}
   {config}
+  {manifest}
+  {workerPath}
+  {allowLocalDev}
   {locale}
+  {onready}
+  {onstate}
+  {onchannelchange}
+  {onerror}
+  {onexpand}
 />

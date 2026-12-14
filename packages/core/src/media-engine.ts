@@ -36,11 +36,15 @@ export interface LoadMediaOptions {
 export function isSafariNativeHlsPreferred(): boolean {
   if (typeof navigator === 'undefined' || typeof document === 'undefined') return false;
   const ua = navigator.userAgent;
-  const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const hasMsStream =
+    typeof window !== 'undefined' && Boolean((window as unknown as { MSStream?: unknown }).MSStream);
+  const isIOS =
+    (/iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) &&
+    !hasMsStream;
   const isSafari = /^((?!chrome|android).)*safari/i.test(ua);
   if (!isIOS && !isSafari) return false;
   const v = document.createElement('video');
-  return Boolean(v.canPlayType('application/vnd.apple.mpegurl'));
+  return v.canPlayType('application/vnd.apple.mpegurl') !== '';
 }
 
 export class OcmeMediaEngine {
@@ -58,6 +62,7 @@ export class OcmeMediaEngine {
   private pendingBoundaryRecovery = false;
   private lastProgressTime = 0;
   private lastProgressAt = 0;
+  private isAirPlaying = false;
   private disposed = false;
 
   constructor(media: HTMLMediaElement, callbacks: MediaEngineCallbacks) {
@@ -114,6 +119,10 @@ export class OcmeMediaEngine {
     }
 
     this.media.muted = options.muted;
+    this.media.removeAttribute('disableremoteplayback');
+    if ('disableRemotePlayback' in this.media) {
+      (this.media as HTMLMediaElement & { disableRemotePlayback: boolean }).disableRemotePlayback = false;
+    }
     this.media.setAttribute('playsinline', '');
     this.media.setAttribute('webkit-playsinline', 'true');
     this.media.setAttribute('x-webkit-airplay', 'allow');
@@ -356,6 +365,35 @@ export class OcmeMediaEngine {
     }
   }
 
+  setAirPlaying(active: boolean): void {
+    this.isAirPlaying = active;
+    if (active) {
+      if (this.hls && !this.media.paused) {
+        this.hls.startLoad(this.currentOptions?.isLive ? -1 : 0);
+      }
+      if (!this.media.paused) {
+        setTimeout(() => {
+          if (!this.disposed && !this.media.paused) void this.tryAutoplay();
+        }, 300);
+      }
+    }
+  }
+
+  private resolveSafeReloadUrl(): string | null {
+    if (!this.currentOptions) return null;
+    const raw = this.currentOptions.url;
+    if (!this.hls && this.currentOptions.isLive) {
+      try {
+        const u = new URL(raw);
+        u.searchParams.set('_live', String(Date.now()));
+        return normalizeHttpsUrl(u.toString(), { allowLocalDev: this.currentOptions.allowLocalDev === true });
+      } catch {
+        return raw;
+      }
+    }
+    return raw;
+  }
+
   private scheduleManifestRejoin(reason: string): void {
     if (this.disposed || !this.currentOptions) return;
     if (this.retryTimer) return;
@@ -363,7 +401,8 @@ export class OcmeMediaEngine {
       this.callbacks.onError('ERR_STREAM_UNAVAILABLE', reason, true);
       return;
     }
-    const delayMs = Math.min(16_000, 1000 * Math.pow(2, this.retryAttempt));
+    const minDelay = this.isAirPlaying ? 2000 : 1000;
+    const delayMs = Math.max(minDelay, Math.min(16_000, 1000 * Math.pow(2, this.retryAttempt)));
     this.retryAttempt++;
     this.recoveryCount++;
     this.callbacks.onRecovering(reason);
@@ -375,8 +414,11 @@ export class OcmeMediaEngine {
         this.hls.loadSource(this.currentOptions.url);
         this.hls.startLoad(this.currentOptions.isLive ? -1 : 0);
       } else {
-        this.media.src = this.currentOptions.url;
-        this.media.load();
+        const safeReload = this.resolveSafeReloadUrl();
+        if (safeReload) {
+          this.media.src = safeReload;
+          this.media.load();
+        }
       }
     }, delayMs);
   }
@@ -414,7 +456,11 @@ export class OcmeMediaEngine {
         this.hls.loadSource(this.currentOptions.url);
         this.hls.startLoad(this.currentOptions.isLive ? -1 : 0);
       } else {
-        this.media.load();
+        const safeReload = this.resolveSafeReloadUrl();
+        if (safeReload) {
+          this.media.src = safeReload;
+          this.media.load();
+        }
       }
     }
   }

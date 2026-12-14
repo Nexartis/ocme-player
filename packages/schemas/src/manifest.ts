@@ -15,6 +15,12 @@ export type SplitState = 'complete' | 'unallocated' | 'dynamic';
 export type PlaybackStatusState = 'live' | 'vod' | 'offline' | 'coming_soon' | 'preparing';
 export type TelemetryFormat = 'ocme-telemetry/v1' | 'ocme-telemetry-v1' | 'gpx' | 'gpmf';
 
+export interface OcmeManifestArtwork {
+  src: string;
+  sizes?: string;
+  type?: string;
+}
+
 export interface OcmeManifestSource {
   url: string;
   type: MediaSourceType;
@@ -85,6 +91,7 @@ export interface OcmePlaybackManifestV1 {
   subtitle?: string;
   sources: OcmeManifestSource[];
   posterUrl?: string;
+  artwork?: OcmeManifestArtwork[];
   prerollUrl?: string;
   spriteVttUrl?: string;
   captions?: OcmeCaptionTrack[];
@@ -352,6 +359,20 @@ export function parseOcmePlaybackManifestV1(
     subtitle: cleanStr(r.subtitle, 200) || undefined,
     sources,
     posterUrl: isSafeRasterUrl(r.posterUrl, allowLocalDev) ? u(r.posterUrl) : undefined,
+    artwork: Array.isArray(r.artwork)
+      ? r.artwork
+          .map((a): OcmeManifestArtwork | null => {
+            const ao = asObj(a);
+            if (!ao) return null;
+            const src = isSafeRasterUrl(ao.src, allowLocalDev) ? u(ao.src) : undefined;
+            if (!src) return null;
+            const sizes = cleanStr(ao.sizes, 32) || undefined;
+            const type = cleanStr(ao.type, 48) || undefined;
+            return { src, ...(sizes ? { sizes } : {}), ...(type ? { type } : {}) };
+          })
+          .filter((a): a is OcmeManifestArtwork => a !== null)
+          .slice(0, 12)
+      : undefined,
     prerollUrl: u(r.prerollUrl),
     spriteVttUrl: u(r.spriteVttUrl),
     captions: Array.isArray(r.captions)

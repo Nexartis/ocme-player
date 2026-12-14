@@ -15,6 +15,15 @@ export interface OcmeI18nLabels {
   provenance: string;
   stats: string;
   pip: string;
+  airplay: string;
+  cast: string;
+  playingOnAirplay: string;
+  playingOnCast: string;
+  switchDevice: string;
+  expandMini: string;
+  dismissMini: string;
+  seekBack10: string;
+  seekFwd10: string;
   fullscreen: string;
   exitFullscreen: string;
   fit: string;
@@ -51,6 +60,15 @@ export const OCME_I18N: Record<OcmeLocale, OcmeI18nLabels> = {
     provenance: 'Provenance',
     stats: 'Stats',
     pip: 'Picture-in-Picture',
+    airplay: 'AirPlay',
+    cast: 'Cast to TV',
+    playingOnAirplay: 'Playing via AirPlay',
+    playingOnCast: 'Playing on TV',
+    switchDevice: 'Switch Device',
+    expandMini: 'Expand player',
+    dismissMini: 'Dismiss mini player',
+    seekBack10: '-10s',
+    seekFwd10: '+10s',
     fullscreen: 'Fullscreen',
     exitFullscreen: 'Exit Fullscreen',
     fit: 'Fit',
@@ -85,6 +103,15 @@ export const OCME_I18N: Record<OcmeLocale, OcmeI18nLabels> = {
     provenance: 'Procedencia',
     stats: 'Estadísticas',
     pip: 'Imagen en imagen',
+    airplay: 'AirPlay',
+    cast: 'Transmitir a TV',
+    playingOnAirplay: 'Reproduciendo por AirPlay',
+    playingOnCast: 'Reproduciendo en TV',
+    switchDevice: 'Cambiar dispositivo',
+    expandMini: 'Expandir reproductor',
+    dismissMini: 'Cerrar minirreproductor',
+    seekBack10: '-10s',
+    seekFwd10: '+10s',
     fullscreen: 'Pantalla completa',
     exitFullscreen: 'Salir de pantalla completa',
     fit: 'Ajustar',

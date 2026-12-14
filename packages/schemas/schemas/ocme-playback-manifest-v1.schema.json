@@ -86,6 +86,30 @@
     "posterUrl": {
       "type": "string"
     },
+    "artwork": {
+      "maxItems": 12,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "src": {
+            "type": "string"
+          },
+          "sizes": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "type": {
+            "type": "string",
+            "maxLength": 48
+          }
+        },
+        "required": [
+          "src"
+        ],
+        "additionalProperties": false
+      }
+    },
     "prerollUrl": {
       "type": "string"
     },

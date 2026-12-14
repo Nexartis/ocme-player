@@ -1,9 +1,13 @@
 {
   "name": "@ocme/player-web",
-  "version": "0.1.0-beta.1",
+  "version": "0.2.0",
   "description": "SSR-safe <ocme-player> Liquid Glass Shadow DOM Web Component for OCME Broadcast & VoD",
   "license": "MIT",
   "type": "module",
+  "files": ["dist", "LICENSE"],
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

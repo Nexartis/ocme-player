@@ -56,6 +56,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
   static get observedAttributes(): string[] {
     return [
       'mode',
+      'collapsed',
       'skin',
       'channel',
       'bootstrap-url',
@@ -76,8 +77,20 @@ export class OcmePlayerElement extends BaseHTMLElement {
   private hudVisible = true;
   private hudHideTimer: ReturnType<typeof setTimeout> | null = null;
   private zapFadeTimer: ReturnType<typeof setTimeout> | null = null;
+  private tapTimer: ReturnType<typeof setTimeout> | null = null;
+  private seekRippleTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastTapAt = 0;
+  private lastTapZone: 'left' | 'right' | 'center' | null = null;
+  private seekBurstSec = 0;
+  private pointerOverControls = false;
+  private selectOpen = false;
+  private isScrubbing = false;
+  private lastPointerType = 'mouse';
   private drawerOpen = false;
   private drawerTab: 'guide' | 'provenance' = 'guide';
+  private drawerDragStartY: number | null = null;
+  private drawerDragY = 0;
+  private drawerDragStartAt = 0;
   private statsOpen = false;
   private paletteOpen = false;
   private paletteQuery = '';
@@ -87,12 +100,27 @@ export class OcmePlayerElement extends BaseHTMLElement {
   private loadedSpriteUrl = '';
   private loadedCaptionsKey = '';
   private lastRenderedStateKey = '';
+  private lastRenderedTimeKey = '';
+  private lastPlayKey = '';
+  private lastMuteKey = '';
+  private lastUnmuteKey = '';
+  private lastZapKey = '';
+  private lastSlateKey = '';
+  private lastCastKey = '';
+  private lastDrawerKey = '';
+  private fsHandler = () => {
+    this.syncFullscreenState();
+  };
 
   // Cached DOM refs inside Shadow DOM
   private stageEl!: HTMLDivElement;
+  private mediaFrameEl!: HTMLDivElement;
   private videoEl!: HTMLVideoElement;
   private zapCanvas!: HTMLCanvasElement;
   private posterImg!: HTMLImageElement;
+  private castStageEl!: HTMLDivElement;
+  private seekRippleLeftEl!: HTMLDivElement;
+  private seekRippleRightEl!: HTMLDivElement;
   private tapUnmuteBtn!: HTMLButtonElement;
   private playBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
@@ -109,16 +137,23 @@ export class OcmePlayerElement extends BaseHTMLElement {
   private zapOsdEl!: HTMLDivElement;
   private statsHudEl!: HTMLDivElement;
   private drawerEl!: HTMLElement;
+  private drawerHandleEl!: HTMLDivElement;
   private drawerBodyEl!: HTMLDivElement;
   private paletteEl!: HTMLDivElement;
   private paletteInputEl!: HTMLInputElement;
   private paletteListEl!: HTMLDivElement;
   private statusSlateEl!: HTMLDivElement;
   private miniBarEl!: HTMLDivElement;
+  private miniProgressFill!: HTMLDivElement;
   private audioUiEl!: HTMLDivElement;
+  private audioArtImg!: HTMLImageElement;
+  private audioScrubWrap!: HTMLDivElement;
+  private audioScrubFill!: HTMLDivElement;
   private qualitySelectEl!: HTMLSelectElement;
   private captionsBtn!: HTMLButtonElement;
   private fitBtn!: HTMLButtonElement;
+  private airplayBtn!: HTMLButtonElement;
+  private castBtn!: HTMLButtonElement;
   private pipBtn!: HTMLButtonElement;
   private fsBtn!: HTMLButtonElement;
   private guideBtn!: HTMLButtonElement;
@@ -138,6 +173,14 @@ export class OcmePlayerElement extends BaseHTMLElement {
   disconnectedCallback(): void {
     if (this.hudHideTimer) clearTimeout(this.hudHideTimer);
     if (this.zapFadeTimer) clearTimeout(this.zapFadeTimer);
+    if (this.tapTimer) clearTimeout(this.tapTimer);
+    if (this.seekRippleTimer) clearTimeout(this.seekRippleTimer);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('fullscreenchange', this.fsHandler);
+      document.removeEventListener('webkitfullscreenchange', this.fsHandler);
+    }
+    this.videoEl?.removeEventListener('webkitbeginfullscreen', this.fsHandler);
+    this.videoEl?.removeEventListener('webkitendfullscreen', this.fsHandler);
     this.sentinelObserver?.disconnect();
     this.unsubscribe?.();
     this.controller?.dispose();
@@ -149,6 +192,8 @@ export class OcmePlayerElement extends BaseHTMLElement {
     if (!this.controller) return;
     if (name === 'mode' && newVal) {
       this.controller.setMode(newVal as PlayerSurfaceMode);
+    } else if (name === 'collapsed') {
+      this.controller.setCollapsed(newVal !== null && newVal !== 'false');
     } else if (name === 'skin' && newVal) {
       this.controller.setSkin(newVal);
     } else if (name === 'locale' && (newVal === 'en' || newVal === 'es')) {
@@ -184,6 +229,13 @@ export class OcmePlayerElement extends BaseHTMLElement {
   set mode(val: PlayerSurfaceMode) {
     this.ensureController();
     this.controller!.setMode(val);
+  }
+  set collapsed(val: boolean) {
+    this.ensureController();
+    this.controller!.setCollapsed(Boolean(val));
+  }
+  get collapsed(): boolean {
+    return this.controller?.getState().collapsed ?? false;
   }
   get playerController(): OcmePlayerController | null {
     return this.controller;
@@ -229,7 +281,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
     this.sentinelObserver = new IntersectionObserver((entries) => {
       const visible = entries.some((e) => e.isIntersecting);
       if (this.controller?.getState().mode === 'mini-dock') {
-        this.stageEl.style.display = visible || this.miniDismissed ? 'none' : 'block';
+        this.stageEl.classList.toggle('mini-hidden', visible || this.miniDismissed);
       }
     });
     this.sentinelObserver.observe(target);
@@ -238,6 +290,11 @@ export class OcmePlayerElement extends BaseHTMLElement {
   private ensureController(): void {
     if (!this.controller) {
       const mode = (this.getAttribute('mode') as PlayerSurfaceMode) || 'cinema';
+      const collapsedAttr = this.getAttribute('collapsed');
+      const collapsed =
+        mode === 'mini-dock'
+          ? collapsedAttr !== 'false'
+          : collapsedAttr === 'true';
       const locale = (this.getAttribute('locale') as OcmeLocale) || 'en';
       const skinId = this.getAttribute('skin') || 'ocme-liquid-glass';
       const workerPath = this.getAttribute('worker-path') || undefined;
@@ -245,6 +302,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
 
       this.controller = new OcmePlayerController({
         mode,
+        collapsed,
         locale,
         skinId,
         workerPath,
@@ -260,6 +318,13 @@ export class OcmePlayerElement extends BaseHTMLElement {
     if (this.videoEl && !this.mediaAttached) {
       this.mediaAttached = true;
       this.controller.attachMedia(this.videoEl);
+
+      if (typeof document !== 'undefined') {
+        document.addEventListener('fullscreenchange', this.fsHandler);
+        document.addEventListener('webkitfullscreenchange', this.fsHandler);
+      }
+      this.videoEl.addEventListener('webkitbeginfullscreen', this.fsHandler);
+      this.videoEl.addEventListener('webkitendfullscreen', this.fsHandler);
 
       const bootstrapUrl = this.getAttribute('bootstrap-url');
       if (bootstrapUrl) {
@@ -287,10 +352,16 @@ export class OcmePlayerElement extends BaseHTMLElement {
 
     root.innerHTML = `
       <div class="stage mode-cinema hud-visible" part="stage" tabindex="0" role="region" aria-label="OCME Media Player">
-        <video class="media" part="media" playsinline crossorigin="anonymous"></video>
-        <img class="poster-layer" alt="" aria-hidden="true" />
-        <canvas class="zap-canvas" aria-hidden="true"></canvas>
+        <div class="media-frame">
+          <video class="media" part="media" playsinline webkit-playsinline="true" x-webkit-airplay="allow" crossorigin="anonymous"></video>
+          <img class="poster-layer" alt="" aria-hidden="true" />
+          <canvas class="zap-canvas" aria-hidden="true"></canvas>
+          <div class="mini-live-chip glass"><span class="live-dot"></span><span data-mini="badge">LIVE</span></div>
+        </div>
         <slot name="stage-overlay"></slot>
+        <div class="cast-stage" aria-hidden="true"></div>
+        <div class="seek-ripple left" aria-hidden="true"><span class="seek-ripple-badge">-10s</span></div>
+        <div class="seek-ripple right" aria-hidden="true"><span class="seek-ripple-badge">+10s</span></div>
         <div class="scrim-top" aria-hidden="true"></div>
         <div class="scrim-bottom" aria-hidden="true"></div>
         <div class="status-slate" role="status" aria-live="polite"></div>
@@ -338,15 +409,18 @@ export class OcmePlayerElement extends BaseHTMLElement {
                 <div class="controls-right">
                   <select class="btn desktop-only" data-act="quality" aria-label="Stream quality" hidden></select>
                   <button type="button" class="btn" data-act="captions" aria-label="Captions" aria-pressed="false">${ICONS.captions}</button>
+                  <button type="button" class="btn" data-act="airplay" aria-label="AirPlay" aria-pressed="false" hidden>${ICONS.airplay}</button>
+                  <button type="button" class="btn" data-act="cast" aria-label="Cast to TV" aria-pressed="false" hidden>${ICONS.cast}</button>
                   <button type="button" class="btn desktop-only" data-act="palette" aria-label="Command Palette" hidden>${ICONS.command}</button>
                   <button type="button" class="btn" data-act="pip" aria-label="Picture in Picture">${ICONS.pip}</button>
-                  <button type="button" class="btn" data-act="fullscreen" aria-label="Fullscreen">${ICONS.fullscreen}</button>
+                  <button type="button" class="btn" data-act="fullscreen" aria-label="Fullscreen" aria-pressed="false">${ICONS.fullscreen}</button>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
+        <div class="mini-progress" aria-hidden="true"><div class="mini-progress-fill"></div></div>
         <div class="mini-bar">
           <div class="now-meta">
             <div class="now-title" data-mini="title">OCME Broadcast</div>
@@ -357,17 +431,22 @@ export class OcmePlayerElement extends BaseHTMLElement {
             <button type="button" class="btn" data-act="play" aria-label="Play or Pause">${ICONS.play}</button>
             <button type="button" class="btn" data-act="next" aria-label="Next channel">${ICONS.next}</button>
             <button type="button" class="btn" data-act="mute" aria-label="Mute or Unmute">${ICONS.muted}</button>
+            <button type="button" class="btn" data-act="expand-mini" aria-label="Expand player">${ICONS.expand}</button>
             <button type="button" class="btn" data-act="dismiss-mini" aria-label="Dismiss mini player">${ICONS.close}</button>
           </div>
         </div>
 
         <div class="audio-ui">
-          <div class="now-row">
+          <div class="audio-row">
+            <img class="audio-art" data-audio="art" alt="" hidden />
             <div class="now-meta">
               <div class="now-title" data-audio="title">Creator Audio Master</div>
               <div class="now-sub" data-audio="sub">Lossless OCME Work</div>
             </div>
             <div class="eq-bars" aria-hidden="true"><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span></div>
+          </div>
+          <div class="audio-scrub" role="slider" aria-label="Audio progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+            <div class="audio-scrub-track"><div class="audio-scrub-fill"></div></div>
           </div>
           <div class="controls-row">
             <div class="controls-left">
@@ -376,23 +455,26 @@ export class OcmePlayerElement extends BaseHTMLElement {
             </div>
             <div class="controls-right">
               <button type="button" class="btn" data-act="mute" aria-label="Mute">${ICONS.volume}</button>
+              <button type="button" class="btn" data-act="airplay" aria-label="AirPlay" aria-pressed="false" hidden>${ICONS.airplay}</button>
+              <button type="button" class="btn" data-act="cast" aria-label="Cast to TV" aria-pressed="false" hidden>${ICONS.cast}</button>
               <button type="button" class="btn" data-act="provenance" aria-label="Provenance">${ICONS.shield}<span class="btn-label">Credits</span></button>
             </div>
           </div>
         </div>
 
-        <aside class="drawer glass" part="drawer" aria-label="Guide and Provenance Drawer">
+        <aside class="drawer glass" part="drawer" aria-label="Guide and Provenance Drawer" aria-hidden="true" inert>
+          <div class="drawer-handle" aria-hidden="true"></div>
           <div class="drawer-header">
             <div class="tabs" role="tablist">
-              <button type="button" class="btn" role="tab" data-tab="guide" aria-selected="true">Guide</button>
-              <button type="button" class="btn" role="tab" data-tab="provenance" aria-selected="false">Provenance</button>
+              <button type="button" class="btn" id="tab-guide" role="tab" data-tab="guide" aria-selected="true">Guide</button>
+              <button type="button" class="btn" id="tab-provenance" role="tab" data-tab="provenance" aria-selected="false">Provenance</button>
             </div>
             <button type="button" class="btn" data-act="close-drawer" aria-label="Close drawer">${ICONS.close}</button>
           </div>
-          <div class="drawer-body"></div>
+          <div class="drawer-body" role="tabpanel" aria-labelledby="tab-guide"></div>
         </aside>
 
-        <div class="palette-modal" role="dialog" aria-modal="true" aria-label="Player Command Palette">
+        <div class="palette-modal" role="dialog" aria-modal="true" aria-label="Player Command Palette" aria-hidden="true" inert>
           <div class="palette-box glass">
             <div class="drawer-header">
               <strong>Command Palette</strong>
@@ -406,9 +488,13 @@ export class OcmePlayerElement extends BaseHTMLElement {
     `;
 
     this.stageEl = root.querySelector('.stage')!;
+    this.mediaFrameEl = root.querySelector('.media-frame')!;
     this.videoEl = root.querySelector('video.media')!;
     this.zapCanvas = root.querySelector('canvas.zap-canvas')!;
     this.posterImg = root.querySelector('img.poster-layer')!;
+    this.castStageEl = root.querySelector('.cast-stage')!;
+    this.seekRippleLeftEl = root.querySelector('.seek-ripple.left')!;
+    this.seekRippleRightEl = root.querySelector('.seek-ripple.right')!;
     this.tapUnmuteBtn = root.querySelector('[data-act="unmute"]')!;
     this.playBtn = root.querySelector('.hud [data-act="play"]')!;
     this.muteBtn = root.querySelector('.hud [data-act="mute"]')!;
@@ -425,16 +511,23 @@ export class OcmePlayerElement extends BaseHTMLElement {
     this.zapOsdEl = root.querySelector('.zap-osd')!;
     this.statsHudEl = root.querySelector('.stats-hud')!;
     this.drawerEl = root.querySelector('.drawer')!;
+    this.drawerHandleEl = root.querySelector('.drawer-handle')!;
     this.drawerBodyEl = root.querySelector('.drawer .drawer-body')!;
     this.paletteEl = root.querySelector('.palette-modal')!;
     this.paletteInputEl = root.querySelector('.palette-input')!;
     this.paletteListEl = root.querySelector('.palette-list')!;
     this.statusSlateEl = root.querySelector('.status-slate')!;
     this.miniBarEl = root.querySelector('.mini-bar')!;
+    this.miniProgressFill = root.querySelector('.mini-progress-fill')!;
     this.audioUiEl = root.querySelector('.audio-ui')!;
+    this.audioArtImg = root.querySelector('[data-audio="art"]')!;
+    this.audioScrubWrap = root.querySelector('.audio-scrub')!;
+    this.audioScrubFill = root.querySelector('.audio-scrub-fill')!;
     this.qualitySelectEl = root.querySelector('[data-act="quality"]')!;
     this.captionsBtn = root.querySelector('[data-act="captions"]')!;
     this.fitBtn = root.querySelector('[data-act="fit"]')!;
+    this.airplayBtn = root.querySelector('.hud [data-act="airplay"]')!;
+    this.castBtn = root.querySelector('.hud [data-act="cast"]')!;
     this.pipBtn = root.querySelector('[data-act="pip"]')!;
     this.fsBtn = root.querySelector('[data-act="fullscreen"]')!;
     this.guideBtn = root.querySelector('[data-act="guide"]')!;
@@ -446,29 +539,69 @@ export class OcmePlayerElement extends BaseHTMLElement {
   }
 
   private bindUiEvents(root: ShadowRoot): void {
-    this.stageEl.addEventListener('pointermove', () => this.wakeHud());
-    this.stageEl.addEventListener('pointerleave', () => this.scheduleHudHide(600));
+    this.stageEl.addEventListener('pointermove', (e) => {
+      this.lastPointerType = e.pointerType || 'mouse';
+      this.wakeHud();
+    });
+    this.stageEl.addEventListener('pointerleave', () => {
+      this.pointerOverControls = false;
+      this.scheduleHudHide(500);
+    });
     this.stageEl.addEventListener('focusin', () => this.wakeHud());
 
+    this.stageEl.addEventListener('pointerover', (e) => {
+      const target = e.target as HTMLElement | null;
+      this.pointerOverControls = Boolean(
+        target?.closest('.top-whisper, .bottom-capsule, .tap-unmute, .stats-hud, .drawer, .palette-modal')
+      );
+      if (this.pointerOverControls) this.wakeHud();
+    });
+    this.stageEl.addEventListener('pointerout', (e) => {
+      const rel = e.relatedTarget as HTMLElement | null;
+      this.pointerOverControls = Boolean(
+        rel?.closest('.top-whisper, .bottom-capsule, .tap-unmute, .stats-hud, .drawer, .palette-modal')
+      );
+    });
+
     this.stageEl.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'touch' && !this.hudVisible) {
-        const target = e.target as HTMLElement | null;
-        if (!target?.closest('[data-act="unmute"]')) {
-          e.stopPropagation();
-          this.wakeHud();
-          return;
-        }
-      }
+      this.lastPointerType = e.pointerType || 'mouse';
       this.wakeHud();
     });
 
-    this.videoEl.addEventListener('click', () => {
-      if (this.controller?.getState().manifest?.publicMode?.disableStageClickToPlay) return;
+    this.qualitySelectEl.addEventListener('focus', () => {
+      this.selectOpen = true;
+      this.wakeHud();
+    });
+    this.qualitySelectEl.addEventListener('mousedown', () => {
+      this.selectOpen = true;
+    });
+    this.qualitySelectEl.addEventListener('blur', () => {
+      this.selectOpen = false;
+      this.scheduleHudHide(2600);
+    });
+
+    this.videoEl.addEventListener('click', (e) => {
+      const s = this.controller?.getState();
+      if (!s || s.mode === 'hero-ambient') return;
+      const isTouch =
+        this.lastPointerType === 'touch' ||
+        (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches);
+      if (isTouch) {
+        this.handleTouchStageTap(e.clientX);
+        return;
+      }
+      if (s.manifest?.publicMode?.disableStageClickToPlay) return;
       this.controller?.togglePlay();
     });
 
     root.addEventListener('click', (ev) => {
-      const target = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[data-act], [data-tab], [data-tune], [data-peek], [data-cmd]');
+      if (ev.target === this.paletteEl) {
+        this.closePalette();
+        return;
+      }
+      const target = (ev.target as HTMLElement | null)?.closest<HTMLElement>(
+        '[data-act], [data-tab], [data-tune], [data-peek], [data-cmd]'
+      );
       if (!target || !this.controller) return;
 
       const tab = target.dataset.tab;
@@ -521,6 +654,12 @@ export class OcmePlayerElement extends BaseHTMLElement {
         case 'captions':
           this.controller.setCaptions(!this.controller.getState().captionsEnabled);
           break;
+        case 'airplay':
+          this.controller.promptAirPlay();
+          break;
+        case 'cast':
+          void this.controller.promptRemotePlayback();
+          break;
         case 'pip':
           void this.togglePictureInPicture();
           break;
@@ -546,9 +685,14 @@ export class OcmePlayerElement extends BaseHTMLElement {
         case 'close-palette':
           this.closePalette();
           break;
+        case 'expand-mini':
+          this.controller.setCollapsed(false);
+          this.dispatchEvent(new CustomEvent('ocme-expand', { bubbles: true, composed: true }));
+          break;
         case 'dismiss-mini':
           this.miniDismissed = true;
-          this.stageEl.style.display = 'none';
+          this.stageEl.classList.add('mini-hidden');
+          this.controller.pause();
           break;
         case 'retry':
           if (this.controller.getState().activeChannel) {
@@ -565,38 +709,117 @@ export class OcmePlayerElement extends BaseHTMLElement {
     });
 
     this.qualitySelectEl.addEventListener('change', () => {
+      this.selectOpen = false;
       this.controller?.setQualityLevel(parseInt(this.qualitySelectEl.value, 10));
     });
 
-    this.scrubWrap.addEventListener('click', (e) => {
+    const commitScrub = (el: HTMLElement, clientX: number) => {
       const s = this.controller?.getState();
       if (!s || !s.seekable || !s.durationSec) return;
-      const rect = this.scrubWrap.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+      const rect = el.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
       this.controller?.seek(ratio * s.durationSec);
-    });
+    };
 
-    this.scrubWrap.addEventListener('pointermove', (e) => {
-      const s = this.controller?.getState();
-      if (!s || !s.seekable || !s.durationSec || this.sprites.length === 0) {
-        this.spriteTip.classList.remove('visible');
-        return;
-      }
-      const rect = this.scrubWrap.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-      const cue = findSpriteCueAt(this.sprites, ratio * s.durationSec);
-      if (!cue) return;
-      this.spriteTip.style.left = `${clampTooltipLeftPx(ratio, rect.width, cue.w, 8)}px`;
-      this.spriteTip.style.width = `${cue.w}px`;
-      this.spriteTip.style.height = `${cue.h}px`;
-      this.spriteTip.style.backgroundImage = `url("${cue.imageUrl}")`;
-      this.spriteTip.style.backgroundPosition = `-${cue.x}px -${cue.y}px`;
-      this.spriteTip.classList.add('visible');
-    });
+    const bindScrubber = (el: HTMLElement, fillEl: HTMLElement) => {
+      el.addEventListener('pointerdown', (e) => {
+        const s = this.controller?.getState();
+        if (!s || !s.seekable || !s.durationSec) return;
+        this.isScrubbing = true;
+        el.classList.add('is-scrubbing');
+        try {
+          el.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+        commitScrub(el, e.clientX);
+      });
+      el.addEventListener('pointermove', (e) => {
+        const s = this.controller?.getState();
+        if (!s || !s.seekable || !s.durationSec) return;
+        const rect = el.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+        if (this.isScrubbing) {
+          fillEl.style.width = `${ratio * 100}%`;
+          this.controller?.seek(ratio * s.durationSec);
+        }
+        if (el === this.scrubWrap && this.sprites.length > 0) {
+          const cue = findSpriteCueAt(this.sprites, ratio * s.durationSec);
+          if (cue) {
+            this.spriteTip.style.left = `${clampTooltipLeftPx(ratio, rect.width, cue.w, 8)}px`;
+            this.spriteTip.style.width = `${cue.w}px`;
+            this.spriteTip.style.height = `${cue.h}px`;
+            this.spriteTip.style.backgroundImage = `url("${cue.imageUrl}")`;
+            this.spriteTip.style.backgroundPosition = `-${cue.x}px -${cue.y}px`;
+            this.spriteTip.classList.add('visible');
+          }
+        }
+      });
+      const finishScrub = () => {
+        if (!this.isScrubbing) return;
+        this.isScrubbing = false;
+        el.classList.remove('is-scrubbing');
+        this.scheduleHudHide(2600);
+      };
+      el.addEventListener('pointerup', finishScrub);
+      el.addEventListener('pointercancel', finishScrub);
+      el.addEventListener('keydown', (e) => {
+        const s = this.controller?.getState();
+        if (!s || !s.seekable) return;
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          e.stopPropagation();
+          this.controller?.seekBy(-5);
+          this.triggerSeekFeedback(-5);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          e.stopPropagation();
+          this.controller?.seekBy(5);
+          this.triggerSeekFeedback(5);
+        }
+      });
+    };
+
+    bindScrubber(this.scrubWrap, this.scrubFill);
+    bindScrubber(this.audioScrubWrap, this.audioScrubFill);
 
     this.scrubWrap.addEventListener('pointerleave', () => {
       this.spriteTip.classList.remove('visible');
     });
+
+    // Mobile bottom-sheet drawer swipe-down dismiss gesture
+    const onDrawerDragStart = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch' && e.button !== 0) return;
+      if (this.drawerBodyEl.contains(e.target as Node) && this.drawerBodyEl.scrollTop > 0) return;
+      this.drawerDragStartY = e.clientY;
+      this.drawerDragY = 0;
+      this.drawerDragStartAt = Date.now();
+      this.drawerEl.classList.add('is-dragging');
+    };
+    const onDrawerDragMove = (e: PointerEvent) => {
+      if (this.drawerDragStartY === null) return;
+      const dy = Math.max(0, e.clientY - this.drawerDragStartY);
+      this.drawerDragY = dy;
+      this.drawerEl.style.setProperty('--_drawer-drag-y', `${dy}px`);
+    };
+    const onDrawerDragEnd = () => {
+      if (this.drawerDragStartY === null) return;
+      const dy = this.drawerDragY;
+      const elapsed = Math.max(1, Date.now() - this.drawerDragStartAt);
+      const velocity = dy / elapsed;
+      this.drawerDragStartY = null;
+      this.drawerDragY = 0;
+      this.drawerEl.classList.remove('is-dragging');
+      this.drawerEl.style.removeProperty('--_drawer-drag-y');
+      if (dy > 72 || velocity > 0.45) {
+        this.closeDrawer();
+      }
+    };
+    this.drawerHandleEl.addEventListener('pointerdown', onDrawerDragStart);
+    this.drawerEl.querySelector('.drawer-header')?.addEventListener('pointerdown', onDrawerDragStart as EventListener);
+    this.drawerEl.addEventListener('pointermove', onDrawerDragMove);
+    this.drawerEl.addEventListener('pointerup', onDrawerDragEnd);
+    this.drawerEl.addEventListener('pointercancel', onDrawerDragEnd);
 
     this.paletteInputEl.addEventListener('input', () => {
       this.paletteQuery = this.paletteInputEl.value;
@@ -606,7 +829,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
     this.stageEl.addEventListener('keydown', (ev) => {
       if (!this.controller) return;
       const s = this.controller.getState();
-      handlePlayerKeydown(
+      const handled = handlePlayerKeydown(
         ev,
         { enabled: s.shortcutsEnabled, isCinemaMode: s.mode === 'cinema' },
         {
@@ -626,7 +849,10 @@ export class OcmePlayerElement extends BaseHTMLElement {
             if (this.paletteOpen) this.closePalette();
             else this.openPalette(this.stageEl);
           },
-          seekBy: (d) => this.controller?.seekBy(d),
+          seekBy: (d) => {
+            this.controller?.seekBy(d);
+            if (s.seekable) this.triggerSeekFeedback(d);
+          },
           adjustVolume: (d) => this.controller?.setVolume(s.volume + d),
           dialChannel: (n) => void this.controller?.tuneChannel(n),
           prevChannel: () => void this.controller?.prevChannel(),
@@ -641,7 +867,71 @@ export class OcmePlayerElement extends BaseHTMLElement {
           }
         }
       );
+      if (handled) this.wakeHud();
     });
+  }
+
+  private handleTouchStageTap(clientX: number): void {
+    const s = this.controller?.getState();
+    if (!s) return;
+    if (!s.seekable || !s.durationSec) {
+      if (this.hudVisible) this.hideHudImmediate();
+      else this.wakeHud();
+      return;
+    }
+
+    const rect = this.stageEl.getBoundingClientRect();
+    const xRatio = (clientX - rect.left) / Math.max(1, rect.width);
+    const zone: 'left' | 'right' | 'center' = xRatio < 0.35 ? 'left' : xRatio > 0.65 ? 'right' : 'center';
+    const now = Date.now();
+
+    if (zone !== 'center' && this.lastTapZone === zone && now - this.lastTapAt < 280) {
+      if (this.tapTimer) {
+        clearTimeout(this.tapTimer);
+        this.tapTimer = null;
+      }
+      this.lastTapAt = now;
+      const delta = zone === 'left' ? -10 : 10;
+      this.controller?.seekBy(delta);
+      this.triggerSeekFeedback(delta);
+      return;
+    }
+
+    this.lastTapAt = now;
+    this.lastTapZone = zone;
+    if (this.tapTimer) clearTimeout(this.tapTimer);
+    if (zone === 'center') {
+      if (this.hudVisible) this.hideHudImmediate();
+      else this.wakeHud();
+      return;
+    }
+    this.tapTimer = setTimeout(() => {
+      this.tapTimer = null;
+      if (this.hudVisible) this.hideHudImmediate();
+      else this.wakeHud();
+    }, 240);
+  }
+
+  private triggerSeekFeedback(deltaSec: number): void {
+    if (Math.sign(this.seekBurstSec) === Math.sign(deltaSec)) {
+      this.seekBurstSec += deltaSec;
+    } else {
+      this.seekBurstSec = deltaSec;
+    }
+    const targetEl = deltaSec < 0 ? this.seekRippleLeftEl : this.seekRippleRightEl;
+    const otherEl = deltaSec < 0 ? this.seekRippleRightEl : this.seekRippleLeftEl;
+    const badge = targetEl.querySelector('.seek-ripple-badge');
+    if (badge) {
+      badge.textContent = this.seekBurstSec > 0 ? `+${this.seekBurstSec}s` : `${this.seekBurstSec}s`;
+    }
+    otherEl.classList.remove('active');
+    targetEl.classList.add('active');
+    if (this.seekRippleTimer) clearTimeout(this.seekRippleTimer);
+    this.seekRippleTimer = setTimeout(() => {
+      this.seekBurstSec = 0;
+      this.seekRippleLeftEl.classList.remove('active');
+      this.seekRippleRightEl.classList.remove('active');
+    }, 750);
   }
 
   private async triggerZapWithCrossfade(slug: string): Promise<void> {
@@ -670,26 +960,50 @@ export class OcmePlayerElement extends BaseHTMLElement {
     this.scheduleHudHide(2600);
   }
 
+  private hideHudImmediate(): void {
+    const s = this.controller?.getState();
+    if (!s || !s.isPlaying || this.drawerOpen || this.paletteOpen || this.statsOpen) return;
+    if (this.hudHideTimer) clearTimeout(this.hudHideTimer);
+    this.hudVisible = false;
+    this.stageEl.classList.remove('hud-visible');
+    if (s.mode === 'cinema' || s.isFullscreen) {
+      this.stageEl.classList.add('cursor-hidden');
+    }
+  }
+
   private scheduleHudHide(delayMs: number): void {
     if (this.hudHideTimer) clearTimeout(this.hudHideTimer);
     this.hudHideTimer = setTimeout(() => {
       const s = this.controller?.getState();
       if (!s) return;
-      const focusedInside = Boolean(this.shadowRoot?.activeElement);
+      const activeEl = this.shadowRoot?.activeElement as HTMLElement | null;
+      const focusedControl = Boolean(
+        activeEl &&
+          activeEl !== this.stageEl &&
+          activeEl !== this.videoEl &&
+          (activeEl.tagName === 'INPUT' ||
+            activeEl.tagName === 'SELECT' ||
+            activeEl.matches?.(':focus-visible'))
+      );
       if (
         !s.isPlaying ||
         this.drawerOpen ||
         this.paletteOpen ||
+        this.statsOpen ||
+        this.pointerOverControls ||
+        this.selectOpen ||
+        this.isScrubbing ||
         s.error ||
-        focusedInside ||
+        focusedControl ||
         s.mode === 'mini-dock' ||
-        s.mode === 'audio-card'
+        s.mode === 'audio-card' ||
+        s.mode === 'hero-ambient'
       ) {
         return;
       }
       this.hudVisible = false;
       this.stageEl.classList.remove('hud-visible');
-      if (s.mode === 'cinema' || document.fullscreenElement === this) {
+      if (s.mode === 'cinema' || s.isFullscreen) {
         this.stageEl.classList.add('cursor-hidden');
       }
     }, delayMs);
@@ -699,7 +1013,9 @@ export class OcmePlayerElement extends BaseHTMLElement {
     this.lastFocusedBeforeModal = trigger;
     this.drawerTab = tab;
     this.drawerOpen = true;
+    this.drawerEl.inert = false;
     this.drawerEl.classList.add('open');
+    this.drawerEl.setAttribute('aria-hidden', 'false');
     this.wakeHud();
     if (this.controller) this.renderDrawer(this.controller.getState());
     this.drawerEl.querySelector<HTMLElement>('[data-act="close-drawer"]')?.focus();
@@ -708,6 +1024,8 @@ export class OcmePlayerElement extends BaseHTMLElement {
   private closeDrawer(): void {
     this.drawerOpen = false;
     this.drawerEl.classList.remove('open');
+    this.drawerEl.setAttribute('aria-hidden', 'true');
+    this.drawerEl.inert = true;
     this.lastFocusedBeforeModal?.focus();
     this.lastFocusedBeforeModal = null;
   }
@@ -718,7 +1036,9 @@ export class OcmePlayerElement extends BaseHTMLElement {
     this.paletteOpen = true;
     this.paletteQuery = '';
     this.paletteInputEl.value = '';
+    this.paletteEl.inert = false;
     this.paletteEl.classList.add('open');
+    this.paletteEl.setAttribute('aria-hidden', 'false');
     this.renderPalette(this.controller.getState());
     this.paletteInputEl.focus();
   }
@@ -726,6 +1046,8 @@ export class OcmePlayerElement extends BaseHTMLElement {
   private closePalette(): void {
     this.paletteOpen = false;
     this.paletteEl.classList.remove('open');
+    this.paletteEl.setAttribute('aria-hidden', 'true');
+    this.paletteEl.inert = true;
     this.lastFocusedBeforeModal?.focus();
     this.lastFocusedBeforeModal = null;
   }
@@ -778,7 +1100,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
         pipWin.addEventListener(
           'pagehide',
           () => {
-            this.stageEl.prepend(this.videoEl);
+            this.mediaFrameEl.prepend(this.videoEl);
           },
           { once: true }
         );
@@ -795,11 +1117,89 @@ export class OcmePlayerElement extends BaseHTMLElement {
     }
   }
 
+  private syncFullscreenState(): void {
+    if (typeof document === 'undefined') return;
+    const docFs =
+      document.fullscreenElement ||
+      (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement;
+    const vidFs = Boolean(
+      (this.videoEl as HTMLVideoElement & { webkitDisplayingFullscreen?: boolean })
+        ?.webkitDisplayingFullscreen
+    );
+    const active = Boolean(docFs === this || docFs === this.stageEl || vidFs);
+    this.controller?.setFullscreenState(active);
+    if (!active && typeof screen !== 'undefined' && 'orientation' in screen) {
+      try {
+        (screen.orientation as ScreenOrientation & { unlock?: () => void }).unlock?.();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   private async toggleFullscreen(): Promise<void> {
-    if (document.fullscreenElement) {
-      await document.exitFullscreen().catch(() => {});
-    } else if (typeof this.requestFullscreen === 'function') {
-      await this.requestFullscreen().catch(() => {});
+    if (typeof document === 'undefined') return;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const host = this as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+    const vid = this.videoEl as HTMLVideoElement & {
+      webkitEnterFullscreen?: () => void;
+      webkitExitFullscreen?: () => void;
+      webkitDisplayingFullscreen?: boolean;
+    };
+    const active = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement || vid?.webkitDisplayingFullscreen);
+    if (active) {
+      if (doc.fullscreenElement && doc.exitFullscreen) {
+        await doc.exitFullscreen().catch(() => {});
+      } else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+        await Promise.resolve(doc.webkitExitFullscreen()).catch(() => {});
+      } else if (vid?.webkitDisplayingFullscreen && vid.webkitExitFullscreen) {
+        vid.webkitExitFullscreen();
+      }
+      return;
+    }
+
+    let entered = false;
+    if (typeof host.requestFullscreen === 'function') {
+      try {
+        await host.requestFullscreen();
+        entered = true;
+      } catch {
+        // Fall back to vendor / iOS video fullscreen
+      }
+    }
+    if (!entered && typeof host.webkitRequestFullscreen === 'function') {
+      try {
+        await Promise.resolve(host.webkitRequestFullscreen());
+        entered = true;
+      } catch {
+        // ignore
+      }
+    }
+    if (!entered && typeof vid?.webkitEnterFullscreen === 'function') {
+      try {
+        vid.webkitEnterFullscreen();
+        entered = true;
+      } catch {
+        // ignore
+      }
+    }
+    if (
+      entered &&
+      typeof navigator !== 'undefined' &&
+      navigator.maxTouchPoints > 0 &&
+      (this.videoEl.videoWidth || 16) >= (this.videoEl.videoHeight || 9) &&
+      typeof screen !== 'undefined'
+    ) {
+      try {
+        await (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> })?.lock?.(
+          'landscape'
+        );
+      } catch {
+        // Orientation lock unsupported outside installed PWA/Android Chrome
+      }
     }
   }
 
@@ -813,13 +1213,16 @@ export class OcmePlayerElement extends BaseHTMLElement {
       this.lastSkinKey = skinKey;
     }
 
-    // Surface mode + aspect classes
-    this.stageEl.className = `stage mode-${s.mode} ${s.aspectMode === 'cover' ? 'aspect-cover' : ''} ${
-      this.hudVisible ? 'hud-visible' : ''
-    }`;
-    if (s.mode === 'mini-dock' && !this.miniDismissed) {
-      this.stageEl.style.display = 'block';
-    }
+    // Surface mode + aspect + choreography classes (classList.toggle preserves .cursor-hidden)
+    const modes: PlayerSurfaceMode[] = ['cinema', 'hero-ambient', 'embed', 'mini-dock', 'audio-card'];
+    for (const m of modes) this.stageEl.classList.toggle(`mode-${m}`, s.mode === m);
+    this.stageEl.classList.toggle('aspect-cover', s.aspectMode === 'cover');
+    this.stageEl.classList.toggle('hud-visible', this.hudVisible);
+    this.stageEl.classList.toggle('is-playing', s.isPlaying);
+    this.stageEl.classList.toggle('is-fullscreen', s.isFullscreen);
+    this.stageEl.classList.toggle('is-casting', s.castState === 'connected');
+    this.stageEl.classList.toggle('is-collapsed', s.mode === 'mini-dock' && s.collapsed);
+    this.stageEl.classList.toggle('mini-hidden', s.mode === 'mini-dock' && this.miniDismissed);
 
     // Zap canvas clears on playing
     if (s.isPlaying) {
@@ -844,64 +1247,140 @@ export class OcmePlayerElement extends BaseHTMLElement {
     // Poster fallback
     const poster = s.manifest?.posterUrl || this.getAttribute('poster');
     if (poster && !s.isPlaying) {
-      this.posterImg.src = poster;
+      if (this.posterImg.src !== poster) this.posterImg.src = poster;
       this.posterImg.classList.add('visible');
     } else {
       this.posterImg.classList.remove('visible');
     }
 
-    // Tap-to-unmute (explicit single-tap button, clear of captions & top bar)
-    this.tapUnmuteBtn.hidden = !s.muted || (!s.isPlaying && !s.autoplayBlocked);
-    this.tapUnmuteBtn.innerHTML = `${ICONS.muted}<span>${escapeHtml(labels.tapToUnmute)}</span>`;
+    // Active AirPlay / Remote Playback / Chromecast Ambient Stage
+    const isCasting = s.castState === 'connected' && s.remoteTargetKind !== 'none';
+    const castBadgeText =
+      s.remoteTargetKind === 'airplay'
+        ? labels.playingOnAirplay
+        : s.remoteDeviceName
+          ? `${labels.playingOnCast}: ${s.remoteDeviceName}`
+          : labels.playingOnCast;
+    const castKey = `${isCasting}:${s.remoteTargetKind}:${title}:${sub}:${castBadgeText}`;
+    if (castKey !== this.lastCastKey) {
+      this.lastCastKey = castKey;
+      if (isCasting) {
+        const switchAct = s.remoteTargetKind === 'airplay' ? 'airplay' : 'cast';
+        const castIcon = s.remoteTargetKind === 'airplay' ? ICONS.airplay : ICONS.cast;
+        this.castStageEl.innerHTML = `
+          <div class="cast-card glass">
+            ${castIcon}
+            <div class="cast-pill"><span class="live-dot"></span><span>${escapeHtml(castBadgeText)}</span></div>
+            <strong class="slate-title">${escapeHtml(title)}</strong>
+            <p class="slate-msg">${escapeHtml(sub)}</p>
+            <button type="button" class="btn btn-accent" data-act="${switchAct}">${escapeHtml(labels.switchDevice)}</button>
+          </div>
+        `;
+        this.castStageEl.classList.add('visible');
+        this.castStageEl.setAttribute('aria-hidden', 'false');
+      } else {
+        this.castStageEl.classList.remove('visible');
+        this.castStageEl.setAttribute('aria-hidden', 'true');
+      }
+    }
 
-    // Play/Mute state & ARIA
-    this.playBtn.innerHTML = s.isPlaying ? ICONS.pause : ICONS.play;
-    this.playBtn.setAttribute('aria-label', s.isPlaying ? labels.pause : labels.play);
-    this.playBtn.setAttribute('aria-pressed', String(s.isPlaying));
-    this.muteBtn.innerHTML = s.muted ? ICONS.muted : ICONS.volume;
-    this.muteBtn.setAttribute('aria-label', s.muted ? labels.unmute : labels.mute);
+    // Tap-to-unmute (explicit single-tap button, clear of captions & top bar; cached to preserve clicks/transitions)
+    this.tapUnmuteBtn.hidden = !s.muted || (!s.isPlaying && !s.autoplayBlocked);
+    const unmuteKey = labels.tapToUnmute;
+    if (unmuteKey !== this.lastUnmuteKey) {
+      this.lastUnmuteKey = unmuteKey;
+      this.tapUnmuteBtn.innerHTML = `${ICONS.muted}<span>${escapeHtml(labels.tapToUnmute)}</span>`;
+    }
+
+    // Play/Mute state & ARIA (cached so 4Hz timeupdate never destroys button focus/hover transitions)
+    const playKey = `${s.isPlaying}:${s.locale}`;
+    if (playKey !== this.lastPlayKey) {
+      this.lastPlayKey = playKey;
+      this.playBtn.innerHTML = s.isPlaying ? ICONS.pause : ICONS.play;
+      this.playBtn.setAttribute('aria-label', s.isPlaying ? labels.pause : labels.play);
+      this.playBtn.setAttribute('aria-pressed', String(s.isPlaying));
+      const miniPlay = this.miniBarEl.querySelector('[data-act="play"]');
+      const audPlay = this.audioUiEl.querySelector('[data-act="play"]');
+      if (miniPlay) {
+        miniPlay.innerHTML = s.isPlaying ? ICONS.pause : ICONS.play;
+        miniPlay.setAttribute('aria-label', s.isPlaying ? labels.pause : labels.play);
+      }
+      if (audPlay) {
+        audPlay.innerHTML = s.isPlaying ? ICONS.pause : ICONS.play;
+        audPlay.setAttribute('aria-label', s.isPlaying ? labels.pause : labels.play);
+      }
+    }
+
+    const muteKey = `${s.muted}:${s.locale}`;
+    if (muteKey !== this.lastMuteKey) {
+      this.lastMuteKey = muteKey;
+      this.muteBtn.innerHTML = s.muted ? ICONS.muted : ICONS.volume;
+      this.muteBtn.setAttribute('aria-label', s.muted ? labels.unmute : labels.mute);
+      const miniMute = this.miniBarEl.querySelector('[data-act="mute"]');
+      const audMute = this.audioUiEl.querySelector('[data-act="mute"]');
+      if (miniMute) {
+        miniMute.innerHTML = s.muted ? ICONS.muted : ICONS.volume;
+        miniMute.setAttribute('aria-label', s.muted ? labels.unmute : labels.mute);
+      }
+      if (audMute) {
+        audMute.innerHTML = s.muted ? ICONS.muted : ICONS.volume;
+        audMute.setAttribute('aria-label', s.muted ? labels.unmute : labels.mute);
+      }
+    }
     this.volSlider.value = String(s.muted ? 0 : s.volume);
 
     // Mini & Audio cards
+    const miniBadge = this.mediaFrameEl.querySelector('[data-mini="badge"]');
     const miniTitle = this.miniBarEl.querySelector('[data-mini="title"]');
     const miniSub = this.miniBarEl.querySelector('[data-mini="sub"]');
-    const miniPlay = this.miniBarEl.querySelector('[data-act="play"]');
-    const miniMute = this.miniBarEl.querySelector('[data-act="mute"]');
+    if (miniBadge) miniBadge.textContent = `${chNum} · ${s.isLive ? labels.live : labels.vod}`;
     if (miniTitle) miniTitle.textContent = title;
     if (miniSub) miniSub.textContent = `${chNum} · ${s.isLive ? labels.live : fmtSec(s.currentTimeSec)}`;
-    if (miniPlay) miniPlay.innerHTML = s.isPlaying ? ICONS.pause : ICONS.play;
-    if (miniMute) miniMute.innerHTML = s.muted ? ICONS.muted : ICONS.volume;
 
     const audTitle = this.audioUiEl.querySelector('[data-audio="title"]');
     const audSub = this.audioUiEl.querySelector('[data-audio="sub"]');
     const audTime = this.audioUiEl.querySelector('[data-audio="time"]');
-    const audPlay = this.audioUiEl.querySelector('[data-act="play"]');
     if (audTitle) audTitle.textContent = title;
     if (audSub) audSub.textContent = sub;
     if (audTime) audTime.textContent = `${fmtSec(s.currentTimeSec)} / ${fmtSec(s.durationSec)}`;
-    if (audPlay) audPlay.innerHTML = s.isPlaying ? ICONS.pause : ICONS.play;
+    if (poster) {
+      if (this.audioArtImg.src !== poster) this.audioArtImg.src = poster;
+      this.audioArtImg.hidden = false;
+    } else {
+      this.audioArtImg.hidden = true;
+    }
 
-    // Progress bar: read-only progressbar for live streams, interactive slider for VoD
+    // Progress bar: read-only progressbar for live streams, interactive focusable slider for VoD
+    let barPct = 0;
     if (s.seekable && s.durationSec > 0) {
-      const pct = Math.max(0, Math.min(100, (s.currentTimeSec / s.durationSec) * 100));
+      barPct = Math.max(0, Math.min(100, (s.currentTimeSec / s.durationSec) * 100));
       this.scrubWrap.classList.remove('readonly');
       this.scrubWrap.setAttribute('role', 'slider');
-      this.scrubWrap.setAttribute('aria-valuenow', String(Math.round(pct)));
+      this.scrubWrap.setAttribute('tabindex', '0');
+      this.scrubWrap.setAttribute('aria-valuenow', String(Math.round(barPct)));
       this.scrubWrap.setAttribute('aria-valuetext', `${fmtSec(s.currentTimeSec)} of ${fmtSec(s.durationSec)}`);
-      this.scrubFill.style.width = `${pct}%`;
+      if (!this.isScrubbing) this.scrubFill.style.width = `${barPct}%`;
+      this.audioScrubFill.style.width = `${barPct}%`;
+      this.audioScrubWrap.setAttribute('aria-valuenow', String(Math.round(barPct)));
       this.timeReadout.textContent = `${fmtSec(s.currentTimeSec)} / ${fmtSec(s.durationSec)}`;
     } else {
       this.scrubWrap.classList.add('readonly');
       this.scrubWrap.setAttribute('role', 'progressbar');
+      this.scrubWrap.removeAttribute('tabindex');
       const slot = s.manifest?.epg?.nowPlaying;
-      let pct = 100;
+      barPct = 100;
       if (slot?.startTimeMs && slot?.endTimeMs && slot.endTimeMs > slot.startTimeMs) {
-        pct = Math.max(0, Math.min(100, ((Date.now() - slot.startTimeMs) / (slot.endTimeMs - slot.startTimeMs)) * 100));
+        barPct = Math.max(
+          0,
+          Math.min(100, ((Date.now() - slot.startTimeMs) / (slot.endTimeMs - slot.startTimeMs)) * 100)
+        );
       }
-      this.scrubWrap.setAttribute('aria-valuenow', String(Math.round(pct)));
-      this.scrubFill.style.width = `${pct}%`;
+      this.scrubWrap.setAttribute('aria-valuenow', String(Math.round(barPct)));
+      this.scrubFill.style.width = `${barPct}%`;
+      this.audioScrubFill.style.width = `${barPct}%`;
       this.timeReadout.textContent = s.isLive ? labels.live : '0:00';
     }
+    this.miniProgressFill.style.width = `${barPct}%`;
 
     this.goLiveBtn.hidden = !(s.isLive && s.liveLagSec > 18);
     this.goLiveBtn.textContent = labels.goLive;
@@ -921,7 +1400,32 @@ export class OcmePlayerElement extends BaseHTMLElement {
       this.qualitySelectEl.hidden = true;
     }
 
-    // Feature gates from central config
+    // Zero-dead-button AirPlay / Cast / Fullscreen / Feature gates
+    const showAirPlay = s.airplayAvailable && s.config.features.airplay;
+    const showCast = !s.airplayAvailable && s.remoteAvailable && s.config.features.cast;
+    this.shadowRoot?.querySelectorAll<HTMLElement>('[data-act="airplay"]').forEach((btn) => {
+      btn.hidden = !showAirPlay;
+      const isApActive = s.castState === 'connected' && s.remoteTargetKind === 'airplay';
+      btn.classList.toggle('is-active', isApActive);
+      btn.setAttribute('aria-pressed', String(isApActive));
+      btn.setAttribute('aria-label', labels.airplay);
+    });
+    this.shadowRoot?.querySelectorAll<HTMLElement>('[data-act="cast"]').forEach((btn) => {
+      btn.hidden = !showCast;
+      const isCastActive = s.castState === 'connected' && s.remoteTargetKind !== 'airplay';
+      btn.classList.toggle('is-active', isCastActive);
+      btn.setAttribute('aria-pressed', String(isCastActive));
+      btn.setAttribute('aria-label', labels.cast);
+    });
+
+    this.fsBtn.hidden = s.mode === 'audio-card' || s.mode === 'mini-dock';
+    const fsLabel = s.isFullscreen ? labels.exitFullscreen : labels.fullscreen;
+    if (this.fsBtn.getAttribute('aria-pressed') !== String(s.isFullscreen)) {
+      this.fsBtn.innerHTML = s.isFullscreen ? ICONS.exitFullscreen : ICONS.fullscreen;
+      this.fsBtn.setAttribute('aria-label', fsLabel);
+      this.fsBtn.setAttribute('aria-pressed', String(s.isFullscreen));
+    }
+
     this.guideBtn.hidden = !s.config.features.channelSwitcher;
     this.provBtn.hidden = !s.config.features.provenanceDrawer;
     this.statsBtn.hidden = !s.config.features.statsHud;
@@ -932,46 +1436,69 @@ export class OcmePlayerElement extends BaseHTMLElement {
     // Captions & Sprites
     this.syncCaptionsAndSprites(s);
 
-    // Zap OSD
-    if (s.zapBanner) {
-      this.zapOsdEl.innerHTML = `
-        <div class="zap-head">
-          <span class="ch-num">${escapeHtml(s.zapBanner.displayNumber)}</span>
-          ${s.zapBanner.isLive ? '<span class="live-badge">LIVE</span>' : ''}
-        </div>
-        <strong class="zap-title">${escapeHtml(s.zapBanner.title)}</strong>
-        <span class="zap-sub">${escapeHtml(s.zapBanner.subtitle)}</span>
-      `;
-      this.zapOsdEl.classList.add('visible');
-    } else {
-      this.zapOsdEl.classList.remove('visible');
+    // Zap OSD (cached)
+    const zapKey = s.zapBanner
+      ? `${s.zapBanner.displayNumber}:${s.zapBanner.title}:${s.zapBanner.subtitle}:${s.zapBanner.isLive}`
+      : '';
+    if (zapKey !== this.lastZapKey) {
+      this.lastZapKey = zapKey;
+      if (s.zapBanner) {
+        this.zapOsdEl.innerHTML = `
+          <div class="zap-head">
+            <span class="ch-num">${escapeHtml(s.zapBanner.displayNumber)}</span>
+            ${s.zapBanner.isLive ? '<span class="live-badge">LIVE</span>' : ''}
+          </div>
+          <strong class="zap-title">${escapeHtml(s.zapBanner.title)}</strong>
+          <span class="zap-sub">${escapeHtml(s.zapBanner.subtitle)}</span>
+        `;
+        this.zapOsdEl.classList.add('visible');
+      } else {
+        this.zapOsdEl.classList.remove('visible');
+      }
     }
 
-    // Status slate (offline / coming_soon / preparing / fatal error)
+    // Status slate (offline / coming_soon / preparing / fatal error; cached)
     const st = s.manifest?.status;
-    if (s.error?.fatal || st === 'offline' || st === 'coming_soon' || st === 'preparing') {
-      const msg = s.error?.fatal
-        ? s.error.message
-        : st === 'coming_soon'
-          ? labels.comingSoonMessage
-          : st === 'preparing'
-            ? labels.preparingMessage
-            : labels.offlineMessage;
-      this.statusSlateEl.innerHTML = `
-        <span class="ch-num">${escapeHtml(chNum)}</span>
-        <strong class="slate-title">${escapeHtml(title)}</strong>
-        <p class="slate-msg">${escapeHtml(msg)}</p>
-        ${s.error?.fatal ? `<button type="button" class="btn btn-accent" data-act="retry">${escapeHtml(labels.retry)}</button>` : ''}
-      `;
-      this.statusSlateEl.classList.add('visible');
-    } else {
-      this.statusSlateEl.classList.remove('visible');
+    const isSlate = Boolean(s.error?.fatal || st === 'offline' || st === 'coming_soon' || st === 'preparing');
+    const slateMsg = s.error?.fatal
+      ? s.error.message
+      : st === 'coming_soon'
+        ? labels.comingSoonMessage
+        : st === 'preparing'
+          ? labels.preparingMessage
+          : labels.offlineMessage;
+    const slateKey = isSlate ? `${chNum}:${title}:${slateMsg}:${Boolean(s.error?.fatal)}` : '';
+    if (slateKey !== this.lastSlateKey) {
+      this.lastSlateKey = slateKey;
+      if (isSlate) {
+        this.statusSlateEl.innerHTML = `
+          <span class="ch-num">${escapeHtml(chNum)}</span>
+          <strong class="slate-title">${escapeHtml(title)}</strong>
+          <p class="slate-msg">${escapeHtml(slateMsg)}</p>
+          ${s.error?.fatal ? `<button type="button" class="btn btn-accent" data-act="retry">${escapeHtml(labels.retry)}</button>` : ''}
+        `;
+        this.statusSlateEl.classList.add('visible');
+      } else {
+        this.statusSlateEl.classList.remove('visible');
+      }
     }
 
     if (this.statsOpen) this.renderStats(s);
     if (this.drawerOpen) this.renderDrawer(s);
 
-    const stateKey = `${s.isPlaying}:${s.muted}:${s.activeChannel?.slug}:${s.error?.code}`;
+    const timeKey = `${Math.floor(s.currentTimeSec * 4)}:${Math.floor(s.durationSec)}`;
+    if (timeKey !== this.lastRenderedTimeKey) {
+      this.lastRenderedTimeKey = timeKey;
+      this.dispatchEvent(
+        new CustomEvent('ocme-timeupdate', {
+          detail: { currentTimeSec: s.currentTimeSec, durationSec: s.durationSec },
+          bubbles: true,
+          composed: true
+        })
+      );
+    }
+
+    const stateKey = `${s.isPlaying}:${s.muted}:${s.activeChannel?.slug}:${s.error?.code}:${s.castState}:${s.isFullscreen}:${s.collapsed}`;
     if (stateKey !== this.lastRenderedStateKey) {
       this.lastRenderedStateKey = stateKey;
       this.dispatchEvent(new CustomEvent('ocme-state', { detail: s, bubbles: true, composed: true }));
@@ -1045,12 +1572,26 @@ export class OcmePlayerElement extends BaseHTMLElement {
 
   private renderDrawer(s: OcmePlayerState): void {
     const labels = this.controller!.getLabels();
+    const drawerKey = [
+      this.drawerTab,
+      s.locale,
+      s.activeChannel?.slug ?? '',
+      s.peekingChannel?.slug ?? '',
+      s.peekingManifest?.epg?.nowPlaying?.title ?? '',
+      s.channels.map((c) => `${c.slug}:${c.directoryVisibility}`).join(','),
+      s.manifest?.provenance?.c2paVerificationState ?? 'none',
+      s.manifest?.provenance?.splits?.map((x) => `${x.name}:${x.shareBps}`).join(',') ?? ''
+    ].join('|');
+    if (drawerKey === this.lastDrawerKey) return;
+    this.lastDrawerKey = drawerKey;
+
     const tabs = this.drawerEl.querySelectorAll<HTMLButtonElement>('[data-tab]');
     tabs.forEach((btn) => {
       const active = btn.dataset.tab === this.drawerTab;
       btn.setAttribute('aria-selected', String(active));
       btn.classList.toggle('btn-accent', active);
     });
+    this.drawerBodyEl.setAttribute('aria-labelledby', `tab-${this.drawerTab}`);
 
     if (this.drawerTab === 'guide') {
       const peeking = s.peekingChannel;

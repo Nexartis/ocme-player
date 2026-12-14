@@ -23,4 +23,11 @@ describe('@ocme/player-web', () => {
     expect(css).toContain('--_skin-accent: #818cf8;');
     expect(css).toContain('--_skin-glass-blur: 18px;');
   });
+
+  it('includes fullscreen safe areas, cast stage, seek ripple, and mini-dock horizontal mobile rules', () => {
+    expect(BASE_PLAYER_CSS).toContain('env(safe-area-inset-top');
+    expect(BASE_PLAYER_CSS).toContain('.cast-stage');
+    expect(BASE_PLAYER_CSS).toContain('.seek-ripple');
+    expect(BASE_PLAYER_CSS).toContain('@container ocme-stage (min-width: 1280px)');
+  });
 });

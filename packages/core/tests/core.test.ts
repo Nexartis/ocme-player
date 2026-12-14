@@ -2,9 +2,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   OcmePlayerController,
+  buildMediaSessionArtwork,
   clampTooltipLeftPx,
   computeEpgLagSec,
   handlePlayerKeydown,
+  mediaCoordinator,
   parseSpriteVtt,
   sanitizeUntrustedText
 } from '../src/index.js';
@@ -89,5 +91,21 @@ describe('@ocme/player-core', () => {
     });
     expect(ctrl.getState().error?.code).toBe('ERR_NATIVE_AUTH_REQUIRED');
     ctrl.dispose();
+  });
+
+  it('builds multi-size CarPlay/Android Auto artwork without extensionless MIME traps and defers mini-dock collapsed fetch', () => {
+    const webpArt = buildMediaSessionArtwork('https://cdn.example.com/poster.webp');
+    expect(webpArt.length).toBeGreaterThanOrEqual(6);
+    expect(webpArt[0]).toMatchObject({ src: 'https://cdn.example.com/poster.webp', type: 'image/webp' });
+
+    const noExtArt = buildMediaSessionArtwork('https://cdn.example.com/thumbnail');
+    expect(noExtArt[0]?.type).toBeUndefined();
+
+    const mini = new OcmePlayerController({ mode: 'mini-dock', collapsed: true });
+    expect(mini.getState().collapsed).toBe(true);
+    mini.setCollapsed(false);
+    expect(mini.getState().collapsed).toBe(false);
+    expect(typeof mediaCoordinator.updatePosition).toBe('function');
+    mini.dispose();
   });
 });

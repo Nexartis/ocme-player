@@ -74,6 +74,7 @@ export const OcmePlayerConfigV1Schema = z.object({
   schemaVersion: z.literal(1),
   autoplayPolicy: z.enum(['user-gesture', 'muted-autoplay', 'audible-fallback-muted']),
   defaultSkinId: z.string().regex(/^[a-z0-9-]{2,48}$/),
+  castReceiverAppId: z.string().regex(/^[A-F0-9]{8}$/).optional(),
   allowedEmbedOrigins: z.array(PublicHttpsOriginSchema).max(128),
   killSwitch: z.object({
     global: z.boolean(),
@@ -86,6 +87,7 @@ export const OcmePlayerConfigV1Schema = z.object({
     channelSwitcher: z.boolean(),
     pip: z.boolean(),
     airplay: z.boolean(),
+    cast: z.boolean(),
     provenanceDrawer: z.boolean(),
     statsHud: z.boolean(),
     commandPalette: z.boolean(),
@@ -125,6 +127,16 @@ export const OcmePlaybackManifestV1Schema = z.object({
     )
     .max(16),
   posterUrl: PublicRasterUrlSchema.optional(),
+  artwork: z
+    .array(
+      z.object({
+        src: PublicRasterUrlSchema,
+        sizes: z.string().max(32).optional(),
+        type: z.string().max(48).optional()
+      })
+    )
+    .max(12)
+    .optional(),
   prerollUrl: PublicHttpsUrlSchema.optional(),
   spriteVttUrl: PublicHttpsUrlSchema.optional(),
   captions: z

@@ -18,6 +18,10 @@
       "type": "string",
       "pattern": "^[a-z0-9-]{2,48}$"
     },
+    "castReceiverAppId": {
+      "type": "string",
+      "pattern": "^[A-F0-9]{8}$"
+    },
     "allowedEmbedOrigins": {
       "maxItems": 128,
       "type": "array",
@@ -76,6 +80,9 @@
         "airplay": {
           "type": "boolean"
         },
+        "cast": {
+          "type": "boolean"
+        },
         "provenanceDrawer": {
           "type": "boolean"
         },
@@ -98,6 +105,7 @@
         "channelSwitcher",
         "pip",
         "airplay",
+        "cast",
         "provenanceDrawer",
         "statsHud",
         "commandPalette",

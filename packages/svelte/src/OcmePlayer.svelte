@@ -13,12 +13,14 @@
 
   let {
     mode = 'cinema',
+    collapsed = false,
     skin = 'ocme-liquid-glass',
     channel,
     bootstrapUrl,
     locale = 'en',
     webmcp = 'off',
     shortcuts = 'on',
+    workerPath,
     poster,
     manifest,
     config,
@@ -26,17 +28,21 @@
     allowLocalDev = false,
     onready,
     onstate,
+    ontimeupdate,
     onchannelchange,
     onerror,
+    onexpand,
     children
   }: {
     mode?: PlayerSurfaceMode;
+    collapsed?: boolean;
     skin?: string | OcmeSkinV2;
     channel?: string;
     bootstrapUrl?: string;
     locale?: 'en' | 'es';
     webmcp?: WebMcpMode;
     shortcuts?: 'on' | 'off';
+    workerPath?: string;
     poster?: string;
     manifest?: OcmePlaybackManifestV1;
     config?: OcmePlayerConfigV1;
@@ -44,8 +50,10 @@
     allowLocalDev?: boolean;
     onready?: (detail: { version: string }) => void;
     onstate?: (state: OcmePlayerState) => void;
+    ontimeupdate?: (detail: { currentTimeSec: number; durationSec: number }) => void;
     onchannelchange?: (detail: unknown) => void;
     onerror?: (detail: unknown) => void;
+    onexpand?: () => void;
     children?: import('svelte').Snippet;
   } = $props();
 
@@ -71,18 +79,23 @@
 <ocme-player
   bind:this={el}
   {mode}
+  collapsed={collapsed ? 'true' : 'false'}
   skin={typeof skin === 'string' ? skin : undefined}
   {channel}
   bootstrap-url={bootstrapUrl}
   {locale}
   {webmcp}
   {shortcuts}
+  worker-path={workerPath}
   {poster}
   allow-local-dev={allowLocalDev ? 'true' : undefined}
   onocme-ready={(e: CustomEvent<{ version: string }>) => onready?.(e.detail)}
   onocme-state={(e: CustomEvent<OcmePlayerState>) => onstate?.(e.detail)}
+  onocme-timeupdate={(e: CustomEvent<{ currentTimeSec: number; durationSec: number }>) =>
+    ontimeupdate?.(e.detail)}
   onocme-channel-change={(e: CustomEvent) => onchannelchange?.(e.detail)}
   onocme-error={(e: CustomEvent) => onerror?.(e.detail)}
+  onocme-expand={() => onexpand?.()}
 >
   {@render children?.()}
 </ocme-player>

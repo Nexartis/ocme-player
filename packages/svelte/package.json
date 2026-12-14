@@ -1,9 +1,13 @@
 {
   "name": "@ocme/player-svelte",
-  "version": "0.1.0-beta.1",
+  "version": "0.2.0",
   "description": "SSR-safe Svelte 5 wrapper for <ocme-player> and <OcmeMiniPlayer>",
   "license": "MIT",
   "type": "module",
+  "files": ["dist", "LICENSE"],
+  "publishConfig": {
+    "access": "public"
+  },
   "svelte": "./dist/index.js",
   "exports": {
     ".": {

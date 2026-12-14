@@ -27,6 +27,7 @@ export interface OcmePlayerFeaturesV1 {
   channelSwitcher: boolean;
   pip: boolean;
   airplay: boolean;
+  cast: boolean;
   provenanceDrawer: boolean;
   statsHud: boolean;
   commandPalette: boolean;
@@ -37,6 +38,7 @@ export interface OcmePlayerConfigV1 {
   schemaVersion: 1;
   autoplayPolicy: AutoplayPolicy;
   defaultSkinId: string;
+  castReceiverAppId?: string;
   allowedEmbedOrigins: string[];
   killSwitch: OcmeKillSwitchV1;
   features: OcmePlayerFeaturesV1;
@@ -59,6 +61,7 @@ export const DEFAULT_PLAYER_CONFIG_V1: OcmePlayerConfigV1 = {
     channelSwitcher: true,
     pip: true,
     airplay: true,
+    cast: true,
     provenanceDrawer: true,
     statsHud: true,
     commandPalette: true,
@@ -156,10 +159,14 @@ export function parseOcmePlayerConfigV1(
   const telemetryEndpoint =
     r.telemetryEndpoint == null ? null : normalizeHttpsUrl(r.telemetryEndpoint, { allowLocalDev });
 
+  const rawCastApp = typeof r.castReceiverAppId === 'string' ? r.castReceiverAppId.trim().toUpperCase() : '';
+  const castReceiverAppId = /^[A-F0-9]{8}$/.test(rawCastApp) ? rawCastApp : undefined;
+
   return {
     schemaVersion: 1,
     autoplayPolicy,
     defaultSkinId,
+    ...(castReceiverAppId ? { castReceiverAppId } : {}),
     allowedEmbedOrigins,
     killSwitch: {
       global: Boolean(ksRaw.global),
@@ -172,6 +179,7 @@ export function parseOcmePlayerConfigV1(
       channelSwitcher: boolOr(fRaw.channelSwitcher, f.channelSwitcher),
       pip: boolOr(fRaw.pip, f.pip),
       airplay: boolOr(fRaw.airplay, f.airplay),
+      cast: boolOr(fRaw.cast, f.cast),
       provenanceDrawer: boolOr(fRaw.provenanceDrawer, f.provenanceDrawer),
       statsHud: boolOr(fRaw.statsHud, f.statsHud),
       commandPalette: boolOr(fRaw.commandPalette, f.commandPalette),

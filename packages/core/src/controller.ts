@@ -21,15 +21,21 @@ import {
 import type { WebMcpMode } from '@ocme/player-schemas/runtime';
 import { OCME_I18N, type OcmeLocale } from './i18n.js';
 import { OcmeMediaEngine } from './media-engine.js';
-import { mediaCoordinator } from './media-session.js';
+import { WakeLockManager, mediaCoordinator } from './media-session.js';
+import {
+  type CastState,
+  OcmeRemotePlaybackManager,
+  type RemoteTargetKind
+} from './remote-playback.js';
 import { QoETelemetryReporter } from './telemetry.js';
 import { WebMcpManager } from './webmcp.js';
 
-export const OCME_PLAYER_VERSION = '0.1.0-beta.1';
+export const OCME_PLAYER_VERSION = '0.2.0';
 
 export interface OcmePlayerState {
   ready: boolean;
   mode: PlayerSurfaceMode;
+  collapsed: boolean;
   locale: OcmeLocale;
   isPlaying: boolean;
   isBuffering: boolean;
@@ -44,6 +50,12 @@ export interface OcmePlayerState {
   aspectMode: 'contain' | 'cover';
   captionsEnabled: boolean;
   shortcutsEnabled: boolean;
+  airplayAvailable: boolean;
+  remoteAvailable: boolean;
+  castState: CastState;
+  remoteTargetKind: RemoteTargetKind;
+  remoteDeviceName?: string;
+  isFullscreen: boolean;
   levels: { index: number; height: number; bitrate: number }[];
   currentLevel: number;
   channels: OcmeChannelV2[];
@@ -67,6 +79,7 @@ export interface OcmePlayerState {
 
 export interface OcmeControllerInit {
   mode?: PlayerSurfaceMode;
+  collapsed?: boolean;
   locale?: OcmeLocale;
   skinId?: string;
   workerPath?: string;
@@ -83,6 +96,9 @@ export class OcmePlayerController {
   private listeners = new Set<StateListener>();
   private telemetry: QoETelemetryReporter;
   private webmcp = new WebMcpManager();
+  private wakeLock = new WakeLockManager();
+  private remoteMgr: OcmeRemotePlaybackManager;
+  private preferredSlug?: string;
   private allowLocalDev: boolean;
   private workerPath?: string;
   private zapTimer: ReturnType<typeof setTimeout> | null = null;
@@ -92,7 +108,14 @@ export class OcmePlayerController {
   private onlineHandler = () => this.engine?.handleOnline();
   private visHandler = () => {
     if (typeof document !== 'undefined') {
-      this.engine?.handleVisibilityChange(document.visibilityState === 'visible');
+      const visible = document.visibilityState === 'visible';
+      this.engine?.handleVisibilityChange(visible);
+      // Never pause audible playback, CarPlay, audio-card, cinema, embed, or mini-dock on screen lock;
+      // only pause muted ambient hero backgrounds while tab is hidden to save decode CPU.
+      if (!visible && this.state.mode === 'hero-ambient' && this.state.muted && this.state.isPlaying) {
+        this.media?.pause();
+      }
+      this.syncWakeLock();
     }
   };
 
@@ -106,23 +129,57 @@ export class OcmePlayerController {
     const initialSkin =
       BUILT_IN_SKINS[init.skinId ?? 'ocme-liquid-glass'] ?? BUILT_IN_SKINS['ocme-liquid-glass']!;
 
+    this.remoteMgr = new OcmeRemotePlaybackManager(
+      {
+        onStateChange: (snap) => {
+          this.patch({
+            airplayAvailable: snap.airplayAvailable,
+            remoteAvailable: snap.remoteAvailable,
+            castState: snap.castState,
+            remoteTargetKind: snap.remoteTargetKind,
+            remoteDeviceName: snap.remoteDeviceName
+          });
+        },
+        onAirPlayWirelessChange: (wireless) => {
+          this.engine?.setAirPlaying(wireless);
+        },
+        onCafRemoteControl: (caf) => {
+          if (caf.connected) {
+            this.patch({
+              ...(typeof caf.isPaused === 'boolean' ? { isPlaying: !caf.isPaused } : {}),
+              ...(typeof caf.currentTimeSec === 'number' ? { currentTimeSec: caf.currentTimeSec } : {})
+            });
+            mediaCoordinator.updatePosition(this.instanceId, true);
+          }
+        }
+      },
+      { allowLocalDev: this.allowLocalDev }
+    );
+
+    const mode = init.mode ?? 'cinema';
     this.state = {
       ready: false,
-      mode: init.mode ?? 'cinema',
+      mode,
+      collapsed: mode === 'mini-dock' ? (init.collapsed ?? true) : false,
       locale: init.locale ?? 'en',
       isPlaying: false,
       isBuffering: false,
       autoplayBlocked: false,
-      muted: init.mode === 'hero-ambient' || init.mode === 'mini-dock',
+      muted: mode === 'hero-ambient' || mode === 'mini-dock',
       volume: 1,
       currentTimeSec: 0,
       durationSec: 0,
       isLive: true,
       seekable: false,
       liveLagSec: 0,
-      aspectMode: init.mode === 'hero-ambient' ? 'cover' : 'contain',
+      aspectMode: mode === 'hero-ambient' ? 'cover' : 'contain',
       captionsEnabled: false,
       shortcutsEnabled: true,
+      airplayAvailable: false,
+      remoteAvailable: false,
+      castState: 'unavailable',
+      remoteTargetKind: 'none',
+      isFullscreen: false,
       levels: [],
       currentLevel: -1,
       channels: [],
@@ -163,6 +220,7 @@ export class OcmePlayerController {
     this.engine = new OcmeMediaEngine(media, {
       onPlaying: () => {
         this.patch({ isPlaying: true, isBuffering: false, error: null });
+        this.syncWakeLock();
         if (!media.muted) mediaCoordinator.claimActive(this.instanceId);
         mediaCoordinator.updateMetadata(this.instanceId);
         if (this.state.manifest) {
@@ -176,13 +234,16 @@ export class OcmePlayerController {
         }
       },
       onBuffering: (isBuffering) => this.patch({ isBuffering }),
-      onTimeUpdate: (currentTimeSec, durationSec) =>
-        this.patch({ currentTimeSec, durationSec }),
+      onTimeUpdate: (currentTimeSec, durationSec) => {
+        this.patch({ currentTimeSec, durationSec });
+        mediaCoordinator.updatePosition(this.instanceId);
+      },
       onLevels: (levels, currentLevel) => this.patch({ levels, currentLevel }),
       onAutoplayBlocked: () => this.patch({ muted: true, autoplayBlocked: true }),
       onRecovering: () => this.patch({ isBuffering: true }),
       onError: (code, message, fatal) => {
         this.patch({ error: { code, message, fatal }, isBuffering: false });
+        this.syncWakeLock();
         if (this.state.manifest) {
           this.telemetry.report({
             event: 'error',
@@ -200,6 +261,8 @@ export class OcmePlayerController {
       }
     });
 
+    this.remoteMgr.bindMedia(media);
+
     mediaCoordinator.register({
       id: this.instanceId,
       pauseFromCoordinator: () => this.pause(),
@@ -213,11 +276,21 @@ export class OcmePlayerController {
           this.state.activeChannel?.name ||
           'OCME Network',
         artworkUrl: this.state.manifest?.posterUrl,
+        artwork: this.state.manifest?.artwork,
         isLive: this.state.isLive,
+        isPlaying: this.state.isPlaying,
+        currentTimeSec: this.state.currentTimeSec,
+        durationSec: this.state.durationSec,
+        playbackRate: this.media?.playbackRate || 1,
         onPlay: () => this.play(),
         onPause: () => this.pause(),
+        onStop: () => {
+          this.pause();
+          if (!this.state.isLive && this.state.seekable) this.seek(0);
+        },
         onPrev: this.state.channels.length > 1 ? () => void this.prevChannel() : undefined,
         onNext: this.state.channels.length > 1 ? () => void this.nextChannel() : undefined,
+        onSeekTo: (s) => this.seek(Math.max(0, s)),
         onSeekBy: (d) => this.seek(Math.max(0, this.state.currentTimeSec + d))
       })
     });
@@ -236,8 +309,65 @@ export class OcmePlayerController {
   setMode(mode: PlayerSurfaceMode): void {
     this.patch({
       mode,
+      ...(mode !== 'mini-dock' ? { collapsed: false } : {}),
       aspectMode: mode === 'hero-ambient' ? 'cover' : 'contain'
     });
+    this.syncWakeLock();
+  }
+
+  setCollapsed(collapsed: boolean): void {
+    if (this.state.collapsed === collapsed) return;
+    this.patch({ collapsed });
+    if (!collapsed && this.state.channels.length > 0 && !this.state.manifest) {
+      const slug =
+        this.preferredSlug ||
+        (this.state.channels.find(isPlayableChannel) ?? this.state.channels[0]!).slug;
+      void this.tuneChannel(slug);
+    }
+  }
+
+  setFullscreenState(isFullscreen: boolean): void {
+    if (this.state.isFullscreen !== isFullscreen) {
+      this.patch({ isFullscreen });
+    }
+  }
+
+  promptAirPlay(): void {
+    this.remoteMgr.promptAirPlay();
+  }
+
+  async promptRemotePlayback(): Promise<void> {
+    const src = this.state.manifest?.sources[0];
+    await this.remoteMgr.promptRemotePlayback(
+      src
+        ? {
+            url: src.url,
+            type: src.type,
+            title:
+              this.state.manifest?.epg?.nowPlaying?.title ||
+              this.state.manifest?.title ||
+              'OCME Broadcast',
+            subtitle:
+              this.state.manifest?.epg?.nowPlaying?.creatorName ||
+              this.state.activeChannel?.name ||
+              this.state.manifest?.subtitle,
+            artworkUrl: this.state.manifest?.posterUrl,
+            isLive: this.state.isLive,
+            currentTimeSec: this.state.currentTimeSec
+          }
+        : undefined
+    );
+  }
+
+  private syncWakeLock(): void {
+    const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
+    const hold =
+      visible &&
+      this.state.isPlaying &&
+      !this.state.muted &&
+      this.state.mode !== 'audio-card' &&
+      this.state.mode !== 'hero-ambient';
+    void this.wakeLock.sync(hold);
   }
 
   setLocale(locale: OcmeLocale): void {
@@ -247,6 +377,7 @@ export class OcmePlayerController {
   setConfig(rawConfig: unknown): void {
     const config = parseOcmePlayerConfigV1(rawConfig, { allowLocalDev: this.allowLocalDev });
     this.telemetry.setEndpoint(config.telemetryEndpoint);
+    this.remoteMgr.setReceiverAppId(config.castReceiverAppId);
     this.patch({ config });
     this.syncWebMcp(config.features.webmcp);
   }
@@ -277,11 +408,24 @@ export class OcmePlayerController {
     initialSlug?: string
   ): Promise<OcmeChannelV2[]> {
     const startGen = this.manifestGen;
+    if (initialSlug) this.preferredSlug = initialSlug;
     const res = await fetchBootstrap(bootstrapUrl, { allowLocalDev: this.allowLocalDev });
     if (!res) return this.state.channels;
     this.setConfig(res.config);
     this.setChannels(res.channels);
     this.tvGuideBySlug = res.tvGuideBySlug as typeof this.tvGuideBySlug;
+    // Defer tuning/HLS fetch when mini-dock starts collapsed (zero background HLS churn until expanded)
+    if (this.state.mode === 'mini-dock' && this.state.collapsed) {
+      const previewCh =
+        (initialSlug
+          ? res.channels.find((c) => c.slug === initialSlug || String(c.channelNumber) === initialSlug)
+          : undefined) ??
+        res.channels.find(isPlayableChannel) ??
+        res.channels[0] ??
+        null;
+      if (previewCh) this.patch({ activeChannel: previewCh });
+      return res.channels;
+    }
     if (startGen === this.manifestGen) {
       if (initialSlug) {
         await this.tuneChannel(initialSlug);
@@ -339,6 +483,7 @@ export class OcmePlayerController {
 
     this.patch({
       activeChannel: target,
+      collapsed: false,
       peekingChannel: null,
       peekingManifest: null,
       skin: updatedSkin,
@@ -509,19 +654,36 @@ export class OcmePlayerController {
   }
 
   play(): void {
+    if (this.remoteMgr.isCafConnected()) {
+      if (!this.state.isPlaying) this.remoteMgr.toggleCafPlayPause();
+      return;
+    }
     if (!this.media) return;
     if (!this.media.muted) mediaCoordinator.claimActive(this.instanceId);
     void this.media.play().catch(() => {
       this.patch({ autoplayBlocked: true, muted: true });
     });
+    this.syncWakeLock();
   }
 
   pause(): void {
+    if (this.remoteMgr.isCafConnected()) {
+      if (this.state.isPlaying) this.remoteMgr.toggleCafPlayPause();
+      this.patch({ isPlaying: false });
+      mediaCoordinator.updateMetadata(this.instanceId);
+      return;
+    }
     this.media?.pause();
     this.patch({ isPlaying: false });
+    this.syncWakeLock();
+    mediaCoordinator.updateMetadata(this.instanceId);
   }
 
   togglePlay(): void {
+    if (this.remoteMgr.isCafConnected()) {
+      this.remoteMgr.toggleCafPlayPause();
+      return;
+    }
     if (this.media?.paused) this.play();
     else this.pause();
   }
@@ -529,6 +691,7 @@ export class OcmePlayerController {
   setMuted(muted: boolean): void {
     if (this.media) this.media.muted = muted;
     this.patch({ muted, autoplayBlocked: muted ? this.state.autoplayBlocked : false });
+    this.syncWakeLock();
     if (!muted && this.state.isPlaying) {
       mediaCoordinator.claimActive(this.instanceId);
     }
@@ -545,11 +708,20 @@ export class OcmePlayerController {
       if (v > 0 && this.media.muted) this.media.muted = false;
     }
     this.patch({ volume: v, muted: v === 0 ? true : false, autoplayBlocked: false });
+    this.syncWakeLock();
   }
 
   seek(timeSec: number): void {
-    if (!this.media || !this.state.seekable) return;
-    this.media.currentTime = Math.max(0, Math.min(this.state.durationSec || timeSec, timeSec));
+    if (!this.state.seekable) return;
+    const target = Math.max(0, Math.min(this.state.durationSec || timeSec, timeSec));
+    if (this.remoteMgr.isCafConnected()) {
+      this.remoteMgr.seekCaf(target);
+      return;
+    }
+    if (!this.media) return;
+    this.media.currentTime = target;
+    this.patch({ currentTimeSec: target });
+    mediaCoordinator.updatePosition(this.instanceId, true);
   }
 
   seekBy(deltaSec: number): void {
@@ -636,6 +808,8 @@ export class OcmePlayerController {
       window.removeEventListener('online', this.onlineHandler);
       document.removeEventListener('visibilitychange', this.visHandler);
     }
+    void this.wakeLock.release();
+    this.remoteMgr.dispose();
     this.webmcp.unregisterAll();
     mediaCoordinator.unregister(this.instanceId);
     this.engine?.dispose();
