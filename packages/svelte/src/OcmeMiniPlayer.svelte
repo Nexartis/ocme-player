@@ -27,7 +27,9 @@
     onstate,
     onchannelchange,
     onerror,
-    onexpand
+    onexpand,
+    ondismiss,
+    onrestore
   }: {
     bootstrapUrl?: string;
     channel?: string;
