@@ -4,7 +4,7 @@
 
 ---
 
-## 1. Omarchy Linux Desktop (`Nexartis/omarchy-rocks` / `aimvc-omarchy`, C++17 / Qt 6 Quick)
+## 1. Omarchy Linux Desktop — Omarchy Rocks Video Player (`Nexartis/omarchy-rocks`, C++20 / Qt 6 Quick)
 - **Zero JS Coupling:** `CMakeLists.txt` remains 100% pure C++/Qt. Check in synced copies of `packages/schemas/schemas/ocme-skin-v2.schema.json` and `packages/schemas/fixtures/valid/*.json` and validate via `QTest` (`aimvc_tests`).
 - **Dual v1/v2 `SkinManager` (`src/platform/skin_manager.cpp`):**
   - Branch on `obj["schemaVersion"].toInt() == 2 || obj["version"].toInt() == 2`.

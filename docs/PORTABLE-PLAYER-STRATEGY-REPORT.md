@@ -17,7 +17,7 @@ Before this initiative, OCME suffered from **9 fragmented, non-portable player i
 - `ocmeco-org`: `HlsVideoPlayer.svelte` and `PublicMiniPlayer.svelte` ignoring per-channel `accentColor` and hardcoding `#ff582d` / `#0a0a0a`.
 - `core-cubi-creator-v2` & `core-cubi-showrunner-v2`: Separate audio-only `PersistentPlayerBar.svelte`, sprite-VTT `HlsPlayer.svelte`, `LiveChannelMiniPlayer.svelte`, and missing cross-origin CORS headers on Showrunner HLS and Creator telemetry.
 
-Simultaneously, **Omarchy Rocks (`aimvc-omarchy` v2.1.0)** proved what an authentic, zero-chrome, Liquid Glass broadcast cinema player feels like on Wayland/Hyprland.
+Simultaneously, **Omarchy Rocks Video Player (`Nexartis/omarchy-rocks`, now `v2.4.0`)** proved what an authentic, zero-chrome, Liquid Glass broadcast cinema player feels like on Wayland/Hyprland.
 
 Following **3 rounds of SoTA research** and **3 rounds of adversarial Board Reviews**, this strategy consolidates OCME playback onto **one clean-room MIT architecture (`Nexartis/ocme-player`)** built around:
 1. **`@ocme/player-schemas`**: Canonical Zod v4 + JSON Schema Draft 2020-12 contracts + `<= 6 KB` gz `/runtime` SSRF/contrast validators shared across Web, Omarchy Linux C++/Qt, iOS, Android, and Smart TV.
@@ -29,7 +29,7 @@ Following **3 rounds of SoTA research** and **3 rounds of adversarial Board Revi
 
 ## 2. Omarchy Rocks UI/UX Review & Web Translation Audit
 
-Direct codebase inspection of `Nexartis/aimvc-omarchy` (`Main.qml`, `CinemaStage.qml`, `PlayerStageHud.qml`, `LiquidNavDock.qml`, `LiquidGlassDrawer.qml`, `CommandPalette.qml`, `StatsOverlay.qml`, `GlassPanel.qml`, `EdgeScrim.qml`, `skin_manager.cpp`) identified what creates its distinct broadcast feel versus what must be adapted for web browsers and third-party embeds:
+Direct codebase inspection of `Nexartis/omarchy-rocks` (`Main.qml`, `CinemaStage.qml`, `PlayerStageHud.qml`, `LiquidNavDock.qml`, `LiquidGlassDrawer.qml`, `CommandPalette.qml`, `StatsOverlay.qml`, `GlassPanel.qml`, `EdgeScrim.qml`, `skin_manager.cpp`) identified what creates its distinct broadcast feel versus what must be adapted for web browsers and third-party embeds:
 
 | Omarchy Rocks Element | Keep / Adapt / Drop | Web Architecture Implementation |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ Both Round 3 ratifiers issued **`RATIFIED WITH CONDITIONS`**, resolving the fina
    - Land `04-showrunner-v2-and-registry.md` (Showrunner `/hls/*` & `/wheel/stream` CORS + `caches.default`, Registry `reservations[]` + `CDN-Cache-Control`).
    - Land `02-broadcaster-v2-origin-and-player.md` (expose `X-HLS-Go-Live`, fix `serveSimplifiedMaster()`, migrate all 10 channel sites to `@ocme/player-svelte`, tighten `frame-ancestors`).
 3. **Wave 3 — Cross-Platform Native Parity:**
-   - Upgrade `aimvc-omarchy` (`omarchy-rocks`) `SkinManager` to dual v1/v2 parsing consuming `ocme-skin-v2.schema.json` + `player-bootstrap.json`.
+   - Upgrade **Omarchy Rocks Video Player (`omarchy-rocks`)** `SkinManager` to dual v1/v2 parsing consuming `ocme-skin-v2.schema.json` + `player-bootstrap.json`.
    - Ship `ocme-player-apple` (Swift/AVPlayer) and `ocme-player-android` (Kotlin/Media3) consuming published JSON Schemas + golden fixtures.
 4. **Wave 4 — Smart TV & Next-Gen Streaming:**
    - Roku SceneGraph adapter, webOS/Tizen ES2019 TV shell (`omarchy-door` authStrategy), LL-HLS partial segments (`EXT-X-PART`), `EXT-X-DATERANGE` emission, and coordinated Cloudflare Cache Rule query-stripping for CMCD v2 telemetry.
