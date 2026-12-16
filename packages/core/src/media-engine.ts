@@ -3,8 +3,13 @@ import type HlsType from 'hls.js';
 import type { OcmeHlsOverridesV1 } from '@ocme/player-schemas/runtime';
 import { normalizeHttpsUrl, normalizeMimeType } from '@ocme/player-schemas/runtime';
 
+export function isAbortError(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && (err as { name?: string }).name === 'AbortError');
+}
+
 export interface MediaEngineCallbacks {
   onPlaying(): void;
+  onPaused?(): void;
   onBuffering(buffering: boolean): void;
   onTimeUpdate(currentTimeSec: number, durationSec: number): void;
   onLevels(levels: { index: number; height: number; bitrate: number }[], current: number): void;
@@ -63,7 +68,64 @@ export class OcmeMediaEngine {
   private lastProgressTime = 0;
   private lastProgressAt = 0;
   private isAirPlaying = false;
+  private loadGeneration = 0;
+  private hasStartedLoad = false;
+  private userPaused = false;
+  private pausedAtMs = 0;
+  private suppressNativePause = false;
+  private isTearingDown = false;
   private disposed = false;
+
+  private onMediaPlaying = (): void => {
+    if (this.disposed) return;
+    this.userPaused = false;
+    this.pausedAtMs = 0;
+    this.retryAttempt = 0;
+    this.codecRecoveryStep = 0;
+    this.callbacks.onBuffering(false);
+    this.callbacks.onPlaying();
+    this.lastProgressTime = this.media.currentTime;
+    this.lastProgressAt = Date.now();
+  };
+
+  private onMediaPause = (): void => {
+    if (this.disposed || this.suppressNativePause || this.isTearingDown || !this.currentOptions) return;
+    if (!this.media.ended) {
+      this.userPaused = true;
+      this.pausedAtMs = Date.now();
+    }
+    this.callbacks.onPaused?.();
+  };
+
+  private onMediaWaiting = (): void => {
+    if (this.disposed) return;
+    this.callbacks.onBuffering(true);
+    if (!this.userPaused && this.pendingBoundaryRecovery && this.getBufferAhead().ahead < 0.15) {
+      this.recoverCodecTransition(true);
+    }
+  };
+
+  private onMediaTimeUpdate = (): void => {
+    if (this.disposed) return;
+    this.callbacks.onTimeUpdate(
+      this.media.currentTime || 0,
+      Number.isFinite(this.media.duration) ? this.media.duration : 0
+    );
+    if (this.media.currentTime !== this.lastProgressTime) {
+      this.lastProgressTime = this.media.currentTime;
+      this.lastProgressAt = Date.now();
+    }
+    this.emitStats();
+    if (!this.userPaused && this.pendingBoundaryRecovery && this.getBufferAhead().ahead < 0.15) {
+      this.recoverCodecTransition(true);
+    }
+  };
+
+  private onMediaError = (): void => {
+    if (this.disposed || this.isTearingDown) return;
+    const code = this.media.error?.code;
+    this.callbacks.onError('ERR_MEDIA', `Media element error (${code ?? 'unknown'})`, false);
+  };
 
   constructor(media: HTMLMediaElement, callbacks: MediaEngineCallbacks) {
     this.media = media;
@@ -72,41 +134,69 @@ export class OcmeMediaEngine {
   }
 
   private bindMediaListeners(): void {
-    this.media.addEventListener('playing', () => {
-      this.callbacks.onBuffering(false);
-      this.callbacks.onPlaying();
-      this.lastProgressTime = this.media.currentTime;
-      this.lastProgressAt = Date.now();
-    });
-    this.media.addEventListener('waiting', () => {
-      this.callbacks.onBuffering(true);
-      if (this.pendingBoundaryRecovery && this.getBufferAhead().ahead < 0.15) {
-        this.recoverCodecTransition(true);
+    this.media.addEventListener('playing', this.onMediaPlaying);
+    this.media.addEventListener('pause', this.onMediaPause);
+    this.media.addEventListener('waiting', this.onMediaWaiting);
+    this.media.addEventListener('timeupdate', this.onMediaTimeUpdate);
+    this.media.addEventListener('error', this.onMediaError);
+  }
+
+  isUserPaused(): boolean {
+    return this.userPaused;
+  }
+
+  setUserPaused(paused: boolean): void {
+    this.userPaused = paused;
+    this.pausedAtMs = paused ? Date.now() : 0;
+  }
+
+  prepareResume(): void {
+    const wasPaused = this.userPaused || this.pausedAtMs > 0;
+    this.userPaused = false;
+    this.pausedAtMs = 0;
+
+    if (this.hls) {
+      const isLive = Boolean(this.currentOptions?.isLive);
+      if (!this.hasStartedLoad || (wasPaused && isLive)) {
+        this.hasStartedLoad = true;
+        this.hls.startLoad(isLive ? -1 : 0);
       }
-    });
-    this.media.addEventListener('timeupdate', () => {
-      this.callbacks.onTimeUpdate(
-        this.media.currentTime || 0,
-        Number.isFinite(this.media.duration) ? this.media.duration : 0
-      );
-      if (this.media.currentTime !== this.lastProgressTime) {
-        this.lastProgressTime = this.media.currentTime;
-        this.lastProgressAt = Date.now();
+      if (wasPaused && isLive) {
+        const syncPos = this.hls.liveSyncPosition;
+        if (
+          typeof syncPos === 'number' &&
+          Number.isFinite(syncPos) &&
+          syncPos > (this.media.currentTime || 0) + 1.5
+        ) {
+          this.media.currentTime = syncPos;
+        }
       }
-      this.emitStats();
-      if (this.pendingBoundaryRecovery && this.getBufferAhead().ahead < 0.15) {
-        this.recoverCodecTransition(true);
+      return;
+    }
+
+    if (wasPaused && this.currentOptions?.isLive && this.currentOptions.type === 'hls') {
+      const safeReload = this.resolveSafeReloadUrl();
+      if (safeReload) {
+        this.reloadNativeSrc(safeReload);
       }
-    });
-    this.media.addEventListener('error', () => {
-      const code = this.media.error?.code;
-      this.callbacks.onError('ERR_MEDIA', `Media element error (${code ?? 'unknown'})`, false);
-    });
+    }
+  }
+
+  private reloadNativeSrc(url: string): void {
+    this.suppressNativePause = true;
+    try {
+      this.media.src = url;
+      this.media.load();
+    } finally {
+      this.suppressNativePause = false;
+    }
   }
 
   async load(options: LoadMediaOptions): Promise<void> {
     this.teardownPlayback();
-    this.currentOptions = options;
+    const gen = this.loadGeneration;
+    this.userPaused = false;
+    this.pausedAtMs = 0;
     this.retryAttempt = 0;
     this.codecRecoveryStep = 0;
     this.lastCodecRecoveryMs = 0;
@@ -117,6 +207,7 @@ export class OcmeMediaEngine {
       this.callbacks.onError('ERR_SSRF_BLOCKED', 'Blocked unsafe stream URL', true);
       return;
     }
+    this.currentOptions = { ...options, url: safeUrl };
 
     this.media.muted = options.muted;
     this.media.removeAttribute('disableremoteplayback');
@@ -130,28 +221,25 @@ export class OcmeMediaEngine {
     if (options.type !== 'hls') {
       const mime = normalizeMimeType(options.mimeType);
       if (mime) this.media.setAttribute('data-ocme-mime', mime);
-      this.media.src = safeUrl;
-      this.media.load();
-      if (options.autoplay) await this.tryAutoplay();
+      this.reloadNativeSrc(safeUrl);
+      if (options.autoplay) await this.tryAutoplay(gen);
       return;
     }
 
     if (isSafariNativeHlsPreferred()) {
-      this.media.src = safeUrl;
-      this.media.load();
-      this.startWatchdog();
-      if (options.autoplay) await this.tryAutoplay();
+      this.reloadNativeSrc(safeUrl);
+      if (options.autoplay) await this.tryAutoplay(gen);
       return;
     }
 
     try {
       const mod = await import('hls.js');
-      if (this.disposed) return;
+      if (this.disposed || gen !== this.loadGeneration) return;
       const Hls = mod.default;
       this.hlsCtor = Hls;
       if (!Hls.isSupported()) {
-        this.media.src = safeUrl;
-        if (options.autoplay) await this.tryAutoplay();
+        this.reloadNativeSrc(safeUrl);
+        if (options.autoplay) await this.tryAutoplay(gen);
         return;
       }
 
@@ -225,17 +313,22 @@ export class OcmeMediaEngine {
       hls.loadSource(safeUrl);
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_ev, data) => {
+        if (this.disposed || gen !== this.loadGeneration || this.hls !== hls) return;
         const levels = data.levels.map((lvl, index) => ({
           index,
           height: lvl.height || 1080,
           bitrate: lvl.bitrate || 0
         }));
         this.callbacks.onLevels(levels, hls.currentLevel);
-        hls.startLoad(options.isLive ? -1 : 0);
-        if (options.autoplay) void this.tryAutoplay();
+        if (!this.userPaused) {
+          this.hasStartedLoad = true;
+          hls.startLoad(options.isLive ? -1 : 0);
+          if (options.autoplay) void this.tryAutoplay(gen);
+        }
       });
 
       hls.on(Hls.Events.LEVEL_SWITCHED, (_ev, data) => {
+        if (this.disposed || gen !== this.loadGeneration || this.hls !== hls) return;
         const levels = hls.levels.map((lvl, index) => ({
           index,
           height: lvl.height || 1080,
@@ -245,7 +338,16 @@ export class OcmeMediaEngine {
         this.emitStats();
       });
 
+      hls.on(Hls.Events.FRAG_LOADED, () => {
+        if (this.disposed || gen !== this.loadGeneration || this.hls !== hls) return;
+        if (!this.media.paused && !this.userPaused) {
+          this.retryAttempt = 0;
+          this.codecRecoveryStep = 0;
+        }
+      });
+
       hls.on(Hls.Events.ERROR, (_ev, data) => {
+        if (this.disposed || gen !== this.loadGeneration || this.hls !== hls) return;
         const statusCode = data.response?.code;
         // 403 signed-segment expiry: refresh manifest and rejoin live edge rather than retrying expired segment URL
         if (statusCode === 403) {
@@ -283,6 +385,7 @@ export class OcmeMediaEngine {
 
       this.startWatchdog();
     } catch (err) {
+      if (this.disposed || gen !== this.loadGeneration) return;
       this.callbacks.onError(
         'ERR_HLS_LOAD',
         err instanceof Error ? err.message : 'Failed to initialize HLS engine',
@@ -291,17 +394,22 @@ export class OcmeMediaEngine {
     }
   }
 
-  private async tryAutoplay(): Promise<void> {
+  private async tryAutoplay(expectedGen = this.loadGeneration): Promise<void> {
+    if (this.disposed || this.userPaused || expectedGen !== this.loadGeneration) return;
     try {
       await this.media.play();
     } catch (err) {
+      if (this.disposed || expectedGen !== this.loadGeneration) return;
+      if (isAbortError(err)) return;
       const name = (err as { name?: string } | null)?.name;
       if (name === 'NotAllowedError' && !this.media.muted) {
         this.media.muted = true;
         this.callbacks.onAutoplayBlocked();
         try {
+          if (this.disposed || this.userPaused || expectedGen !== this.loadGeneration) return;
           await this.media.play();
-        } catch {
+        } catch (mutedErr) {
+          if (isAbortError(mutedErr)) return;
           // User gesture required
         }
       }
@@ -327,7 +435,7 @@ export class OcmeMediaEngine {
   }
 
   private recoverCodecTransition(crossDiscontinuity = false): void {
-    if (!this.hls || !this.currentOptions) return;
+    if (!this.hls || !this.currentOptions || this.disposed || this.userPaused) return;
     const now = Date.now();
     const bypassCooldown = crossDiscontinuity && this.getBufferAhead().ahead < 0.25;
     if (!bypassCooldown && now - this.lastCodecRecoveryMs < 2500) return;
@@ -341,12 +449,14 @@ export class OcmeMediaEngine {
       const { bufferedEnd } = this.getBufferAhead();
       const targetTime = Math.max(this.media.currentTime || 0, bufferedEnd) + 0.15;
       const hls = this.hls;
+      const gen = this.loadGeneration;
       hls.once(this.hlsCtor.Events.MEDIA_ATTACHED, () => {
         queueMicrotask(() => {
-          if (this.hls !== hls || this.disposed) return;
+          if (this.hls !== hls || this.disposed || gen !== this.loadGeneration || this.userPaused) return;
           this.media.currentTime = targetTime;
+          this.hasStartedLoad = true;
           hls.startLoad(targetTime);
-          void this.tryAutoplay();
+          void this.tryAutoplay(gen);
         });
       });
       hls.recoverMediaError();
@@ -367,13 +477,17 @@ export class OcmeMediaEngine {
 
   setAirPlaying(active: boolean): void {
     this.isAirPlaying = active;
-    if (active) {
+    if (active && !this.userPaused) {
+      const gen = this.loadGeneration;
       if (this.hls && !this.media.paused) {
+        this.hasStartedLoad = true;
         this.hls.startLoad(this.currentOptions?.isLive ? -1 : 0);
       }
       if (!this.media.paused) {
         setTimeout(() => {
-          if (!this.disposed && !this.media.paused) void this.tryAutoplay();
+          if (!this.disposed && !this.media.paused && !this.userPaused && gen === this.loadGeneration) {
+            void this.tryAutoplay(gen);
+          }
         }, 300);
       }
     }
@@ -381,21 +495,23 @@ export class OcmeMediaEngine {
 
   private resolveSafeReloadUrl(): string | null {
     if (!this.currentOptions) return null;
-    const raw = this.currentOptions.url;
+    const allowLocalDev = this.currentOptions.allowLocalDev === true;
+    const safeBase = normalizeHttpsUrl(this.currentOptions.url, { allowLocalDev });
+    if (!safeBase) return null;
     if (!this.hls && this.currentOptions.isLive) {
       try {
-        const u = new URL(raw);
+        const u = new URL(safeBase);
         u.searchParams.set('_live', String(Date.now()));
-        return normalizeHttpsUrl(u.toString(), { allowLocalDev: this.currentOptions.allowLocalDev === true });
+        return normalizeHttpsUrl(u.toString(), { allowLocalDev });
       } catch {
-        return raw;
+        return null;
       }
     }
-    return raw;
+    return safeBase;
   }
 
   private scheduleManifestRejoin(reason: string): void {
-    if (this.disposed || !this.currentOptions) return;
+    if (this.disposed || !this.currentOptions || this.userPaused) return;
     if (this.retryTimer) return;
     if (this.retryAttempt >= 6) {
       this.callbacks.onError('ERR_STREAM_UNAVAILABLE', reason, true);
@@ -407,30 +523,35 @@ export class OcmeMediaEngine {
     this.recoveryCount++;
     this.callbacks.onRecovering(reason);
 
+    const gen = this.loadGeneration;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      if (this.disposed || !this.currentOptions) return;
+      if (this.disposed || !this.currentOptions || gen !== this.loadGeneration || this.userPaused) return;
+      const safeReload = this.resolveSafeReloadUrl();
+      if (!safeReload) return;
       if (this.hls) {
-        this.hls.loadSource(this.currentOptions.url);
+        this.hls.loadSource(safeReload);
+        this.hasStartedLoad = true;
         this.hls.startLoad(this.currentOptions.isLive ? -1 : 0);
       } else {
-        const safeReload = this.resolveSafeReloadUrl();
-        if (safeReload) {
-          this.media.src = safeReload;
-          this.media.load();
+        this.reloadNativeSrc(safeReload);
+        if (!this.userPaused) {
+          void this.tryAutoplay(gen);
         }
       }
     }, delayMs);
   }
 
   private startWatchdog(): void {
+    if (!this.hls) return;
     if (this.watchdogTimer) clearInterval(this.watchdogTimer);
     this.lastProgressAt = Date.now();
     this.watchdogTimer = setInterval(() => {
-      if (!this.currentOptions?.isLive || this.media.paused) return;
+      if (!this.currentOptions?.isLive || this.media.paused || this.userPaused) return;
       const idleMs = Date.now() - this.lastProgressAt;
       if (idleMs > 8000 && this.hls) {
         this.lastProgressAt = Date.now();
+        this.hasStartedLoad = true;
         this.hls.startLoad(-1);
       }
     }, 2000);
@@ -439,6 +560,7 @@ export class OcmeMediaEngine {
   jumpToLiveEdge(): void {
     if (this.hls && typeof this.hls.liveSyncPosition === 'number') {
       this.media.currentTime = this.hls.liveSyncPosition;
+      this.hasStartedLoad = true;
       this.hls.startLoad(-1);
     }
   }
@@ -450,24 +572,31 @@ export class OcmeMediaEngine {
   }
 
   handleOnline(): void {
-    if (this.currentOptions) {
-      this.retryAttempt = 0;
-      if (this.hls) {
-        this.hls.loadSource(this.currentOptions.url);
-        this.hls.startLoad(this.currentOptions.isLive ? -1 : 0);
-      } else {
-        const safeReload = this.resolveSafeReloadUrl();
-        if (safeReload) {
-          this.media.src = safeReload;
-          this.media.load();
-        }
+    if (this.disposed || !this.currentOptions) return;
+    this.retryAttempt = 0;
+    if (this.userPaused) return;
+    const gen = this.loadGeneration;
+    const safeReload = this.resolveSafeReloadUrl();
+    if (!safeReload) return;
+    if (this.hls) {
+      this.hls.loadSource(safeReload);
+      this.hasStartedLoad = true;
+      this.hls.startLoad(this.currentOptions.isLive ? -1 : 0);
+      if (this.media.paused && !this.userPaused) {
+        void this.tryAutoplay(gen);
+      }
+    } else {
+      this.reloadNativeSrc(safeReload);
+      if (!this.userPaused) {
+        void this.tryAutoplay(gen);
       }
     }
   }
 
   handleVisibilityChange(visible: boolean): void {
-    if (!this.hls || !this.currentOptions?.isLive) return;
+    if (!this.hls || !this.currentOptions?.isLive || this.userPaused) return;
     if (visible && !this.media.paused) {
+      this.hasStartedLoad = true;
       this.hls.startLoad(-1);
     }
   }
@@ -517,25 +646,40 @@ export class OcmeMediaEngine {
   }
 
   teardownPlayback(): void {
+    this.loadGeneration++;
+    this.hasStartedLoad = false;
+    this.currentOptions = null;
     this.pendingBoundaryRecovery = false;
-    if (this.retryTimer) {
-      clearTimeout(this.retryTimer);
-      this.retryTimer = null;
+    this.isTearingDown = true;
+    this.suppressNativePause = true;
+    try {
+      if (this.retryTimer) {
+        clearTimeout(this.retryTimer);
+        this.retryTimer = null;
+      }
+      if (this.watchdogTimer) {
+        clearInterval(this.watchdogTimer);
+        this.watchdogTimer = null;
+      }
+      if (this.hls) {
+        this.hls.destroy();
+        this.hls = null;
+      }
+      this.media.removeAttribute('src');
+      this.media.load();
+    } finally {
+      this.isTearingDown = false;
+      this.suppressNativePause = false;
     }
-    if (this.watchdogTimer) {
-      clearInterval(this.watchdogTimer);
-      this.watchdogTimer = null;
-    }
-    if (this.hls) {
-      this.hls.destroy();
-      this.hls = null;
-    }
-    this.media.removeAttribute('src');
-    this.media.load();
   }
 
   dispose(): void {
     this.disposed = true;
+    this.media.removeEventListener('playing', this.onMediaPlaying);
+    this.media.removeEventListener('pause', this.onMediaPause);
+    this.media.removeEventListener('waiting', this.onMediaWaiting);
+    this.media.removeEventListener('timeupdate', this.onMediaTimeUpdate);
+    this.media.removeEventListener('error', this.onMediaError);
     this.teardownPlayback();
   }
 }

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clampAccentForDarkSurface,
   contrastRatio,
+  formatChannelNumber,
   isPublicHostname,
   isSafeRasterUrl,
   isValidOcmeDid,
@@ -20,6 +21,9 @@ import {
   sortOcmeChannels
 } from '../src/runtime.js';
 import {
+  OcmeChannelDirectoryResponseV2Schema,
+  OcmeChannelV2Schema,
+  OcmePlayerConfigV1Schema,
   OcmeSkinV2Schema,
   BUILT_IN_SKINS,
   migrateSkinV1ToV2,
@@ -261,5 +265,145 @@ describe('@ocme/player-schemas', () => {
     expect(contrastRatio(ch10!.branding.accentColor!, '#090a10')).toBeGreaterThanOrEqual(4.5);
     const sorted = sortOcmeChannels([ch10!, ch1!]);
     expect(sorted.map((c) => c.slug)).toEqual(['mvc', 'channel-10']);
+  });
+
+  it('supports 1,000+ channel scale, extended channel metadata, coming_soon nulls, pagination, and 1,000 kill-switch channels', () => {
+    expect(formatChannelNumber(1)).toBe('CH 01');
+    expect(formatChannelNumber(99)).toBe('CH 99');
+    expect(formatChannelNumber(100)).toBe('CH 100');
+    expect(formatChannelNumber(1000)).toBe('CH 1000');
+    expect(formatChannelNumber(999_999)).toBe('CH 999999');
+
+    const ch1000 = parseOcmeChannelV2({
+      id: 'ch-1000',
+      name: 'Indie Cinema 1000',
+      slug: 'indie-cinema-1000',
+      channelNumber: 1000,
+      directoryVisibility: 'public',
+      publicOrigin: 'https://indie1000.example.com',
+      category: 'Film',
+      tags: ['indie', 'cinema'],
+      language: 'en',
+      liveState: {
+        isLive: true,
+        channelMode: 'live',
+        lastHeartbeatAt: '2026-12-14T03:00:00Z'
+      }
+    });
+    expect(ch1000).not.toBeNull();
+    expect(ch1000?.channelNumber).toBe(1000);
+    expect(ch1000?.displayNumber).toBe('CH 1000');
+    expect(ch1000?.category).toBe('Film');
+    expect(ch1000?.tags).toEqual(['indie', 'cinema']);
+    expect(ch1000?.language).toBe('en');
+    expect(ch1000?.liveState).toEqual({
+      isLive: true,
+      channelMode: 'live',
+      lastHeartbeatAt: '2026-12-14T03:00:00Z'
+    });
+    expect(() => OcmeChannelV2Schema.parse(ch1000)).not.toThrow();
+
+    const chMax = parseOcmeChannelV2({
+      id: 'ch-max',
+      name: 'Channel Max',
+      slug: 'ch-max',
+      channelNumber: 999_999,
+      directoryVisibility: 'public',
+      publicOrigin: 'https://max.example.com'
+    });
+    expect(chMax?.displayNumber).toBe('CH 999999');
+    expect(() => OcmeChannelV2Schema.parse(chMax)).not.toThrow();
+    expect(
+      OcmeChannelV2Schema.safeParse({ ...chMax, channelNumber: 1_000_000 }).success
+    ).toBe(false);
+
+    // coming_soon allows slug: null and publicOrigin: null
+    const comingSoon = parseOcmeChannelV2({
+      id: 'ch-upcoming',
+      name: 'Upcoming Network',
+      slug: null,
+      channelNumber: 1042,
+      directoryVisibility: 'coming_soon',
+      publicOrigin: null,
+      category: null,
+      language: null
+    });
+    expect(comingSoon).not.toBeNull();
+    expect(comingSoon?.slug).toBeNull();
+    expect(comingSoon?.publicOrigin).toBeNull();
+    expect(() => OcmeChannelV2Schema.parse(comingSoon)).not.toThrow();
+
+    // public channel MUST reject slug: null or publicOrigin: null
+    expect(
+      parseOcmeChannelV2({
+        id: 'ch-bad',
+        name: 'Bad Public',
+        slug: null,
+        channelNumber: 1043,
+        directoryVisibility: 'public',
+        publicOrigin: 'https://good.example.com'
+      })
+    ).toBeNull();
+    // Invalid / XSS-bearing slugs must be rejected by parseOcmeChannelV2 (both public and coming_soon)
+    expect(
+      parseOcmeChannelV2({
+        id: 'ch-xss',
+        name: 'XSS Channel',
+        slug: '"><script>alert(1)</script>',
+        channelNumber: 1044,
+        directoryVisibility: 'public',
+        publicOrigin: 'https://good.example.com'
+      })
+    ).toBeNull();
+    expect(
+      parseOcmeChannelV2({
+        id: 'ch-xss-cs',
+        name: 'XSS Coming Soon',
+        slug: 'bad/slug',
+        channelNumber: 1045,
+        directoryVisibility: 'coming_soon',
+        publicOrigin: null
+      })
+    ).toBeNull();
+    expect(
+      OcmeChannelV2Schema.safeParse({ ...comingSoon, directoryVisibility: 'public' }).success
+    ).toBe(false);
+
+    // Directory response pagination fields
+    const dirParsed = OcmeChannelDirectoryResponseV2Schema.parse({
+      success: true,
+      channels: [ch1000, comingSoon],
+      total: 1250,
+      page: 2,
+      limit: 50,
+      cursor: 'cur_50',
+      nextCursor: 'cur_100',
+      hasMore: true,
+      generatedAt: '2026-12-14T03:00:00Z'
+    });
+    expect(dirParsed.hasMore).toBe(true);
+    expect(dirParsed.nextCursor).toBe('cur_100');
+
+    // Kill-switch supports up to 1,000 disabledChannels
+    const disabled500 = Array.from({ length: 500 }, (_, i) => `ch-${i}`);
+    const disabled1005 = Array.from({ length: 1005 }, (_, i) => `ch-${i}`);
+    const cfg500 = parseOcmePlayerConfigV1({
+      schemaVersion: 1,
+      killSwitch: { global: false, disabledChannels: disabled500 }
+    });
+    expect(cfg500.killSwitch.disabledChannels).toHaveLength(500);
+    expect(() => OcmePlayerConfigV1Schema.parse(cfg500)).not.toThrow();
+
+    const cfgCapped = parseOcmePlayerConfigV1({
+      schemaVersion: 1,
+      killSwitch: { global: false, disabledChannels: disabled1005 }
+    });
+    expect(cfgCapped.killSwitch.disabledChannels).toHaveLength(1000);
+    expect(
+      OcmePlayerConfigV1Schema.safeParse({
+        ...cfgCapped,
+        killSwitch: { global: false, disabledChannels: disabled1005 }
+      }).success
+    ).toBe(false);
   });
 });

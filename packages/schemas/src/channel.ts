@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MIT
 import { asObj, cleanStr } from './helpers.js';
-import { isSafeRasterUrl, normalizeHttpsOrigin, normalizeHttpsUrl } from './url-safety.js';
+import {
+  isSafeRasterUrl,
+  isValidChannelSlug,
+  normalizeHttpsOrigin,
+  normalizeHttpsUrl
+} from './url-safety.js';
 import { parseOpaqueHex6 } from './contrast.js';
 
 export type OcmeChannelVisibility = 'public' | 'coming_soon' | 'unlisted' | 'hidden';
@@ -28,11 +33,17 @@ export interface OcmeChannelBrandingV2 {
   placeholder?: boolean;
 }
 
+export interface OcmeChannelLiveStateV2 {
+  isLive?: boolean;
+  channelMode?: string;
+  lastHeartbeatAt?: string | null;
+}
+
 export interface OcmeChannelV2 {
   id: string;
   name: string;
   shortName: string;
-  slug: string;
+  slug: string | null;
   tagline: string;
   description?: string;
   channelNumber: number;
@@ -40,8 +51,12 @@ export interface OcmeChannelV2 {
   sortOrder: number;
   directoryVisibility: OcmeChannelVisibility;
   status?: string;
+  category?: string | null;
+  tags?: string[];
+  language?: string | null;
+  liveState?: OcmeChannelLiveStateV2;
   url: string;
-  publicOrigin: string;
+  publicOrigin: string | null;
   broadcasterDid: string;
   hlsUrl: string;
   hlsMasterUrl: string;
@@ -70,12 +85,17 @@ export interface OcmeChannelDirectoryResponseV2 {
   channels: OcmeChannelV2[];
   reservations?: OcmeChannelReservationV2[];
   total: number;
+  page?: number;
+  limit?: number;
+  cursor?: string | null;
+  nextCursor?: string | null;
+  hasMore?: boolean;
   generatedAt: string;
   requestId?: string;
 }
 
 export function formatChannelNumber(num: number): string {
-  const n = Math.max(1, Math.min(999, Math.trunc(num)));
+  const n = Math.max(1, Math.min(999_999, Math.trunc(num)));
   return `CH ${String(n).padStart(2, '0')}`;
 }
 
@@ -115,13 +135,18 @@ export function parseOcmeChannelV2(
   const u = (v: unknown) => normalizeHttpsUrl(v, { allowLocalDev });
   const o = (v: unknown) => normalizeHttpsOrigin(v, allowLocalDev);
 
+  const visibility = asVisibility(r.directoryVisibility);
+  const isComingSoon = visibility === 'coming_soon';
+
   const id = cleanStr(r.id, 128);
   const name = cleanStr(r.name, 160);
-  const slug = cleanStr(r.slug, 80).toLowerCase();
-  if (!id || !name || !slug) return null;
+  const slugStr = cleanStr(r.slug, 80).toLowerCase();
+  if (slugStr && !isValidChannelSlug(slugStr)) return null;
+  const slug: string | null = slugStr || (isComingSoon ? null : '');
+  if (!id || !name || (!slug && !isComingSoon)) return null;
 
   const publicOrigin = o(r.publicOrigin) ?? o(r.url);
-  if (!publicOrigin) return null;
+  if (!publicOrigin && !isComingSoon) return null;
 
   const rawBranding = asObj(r.branding) ?? {};
   const rawOverrides = asObj(rawBranding.streamOverrides) ?? {};
@@ -131,17 +156,21 @@ export function parseOcmeChannelV2(
     u(rawOverrides.hlsMasterUrl) ??
     u(r.hlsUrl) ??
     u(rawOverrides.hlsUrl) ??
-    `${publicOrigin}/api/hls/channel/master.m3u8`;
+    (publicOrigin ? `${publicOrigin}/api/hls/channel/master.m3u8` : '');
 
   const hlsUrl = u(r.hlsUrl) ?? u(rawOverrides.hlsUrl) ?? hlsMasterUrl;
   const nowPlayingUrl =
     u(r.nowPlayingUrl) ??
     u(rawOverrides.nowPlayingUrl) ??
-    `${publicOrigin}/api/broadcasts/schedule/weekly/now-playing?source=mini-player`;
-  const tvGuideUrl = u(r.tvGuideUrl) ?? u(rawOverrides.tvGuideUrl) ?? `${publicOrigin}/tv-guide`;
+    (publicOrigin ? `${publicOrigin}/api/broadcasts/schedule/weekly/now-playing?source=mini-player` : '');
+  const tvGuideUrl =
+    u(r.tvGuideUrl) ?? u(rawOverrides.tvGuideUrl) ?? (publicOrigin ? `${publicOrigin}/tv-guide` : '');
 
   const channelNumber =
-    typeof r.channelNumber === 'number' && Number.isInteger(r.channelNumber) && r.channelNumber >= 1
+    typeof r.channelNumber === 'number' &&
+    Number.isInteger(r.channelNumber) &&
+    r.channelNumber >= 1 &&
+    r.channelNumber <= 999_999
       ? r.channelNumber
       : 0;
 
@@ -197,6 +226,29 @@ export function parseOcmeChannelV2(
     placeholder: Boolean(rawBranding.placeholder)
   };
 
+  const category =
+    r.category === null ? null : cleanStr(r.category, 64) || undefined;
+  const tags = Array.isArray(r.tags)
+    ? r.tags
+        .map((t) => cleanStr(t, 40))
+        .filter((t): t is string => Boolean(t))
+        .slice(0, 24)
+    : undefined;
+  const language =
+    r.language === null ? null : cleanStr(r.language, 16) || undefined;
+  const rawLive = asObj(r.liveState);
+  const liveState: OcmeChannelLiveStateV2 | undefined = rawLive
+    ? {
+        ...(typeof rawLive.isLive === 'boolean' ? { isLive: rawLive.isLive } : {}),
+        ...(cleanStr(rawLive.channelMode, 32) ? { channelMode: cleanStr(rawLive.channelMode, 32) } : {}),
+        ...(rawLive.lastHeartbeatAt === null
+          ? { lastHeartbeatAt: null }
+          : cleanStr(rawLive.lastHeartbeatAt, 64)
+            ? { lastHeartbeatAt: cleanStr(rawLive.lastHeartbeatAt, 64) }
+            : {})
+      }
+    : undefined;
+
   return {
     id,
     name,
@@ -209,9 +261,13 @@ export function parseOcmeChannelV2(
       cleanStr(r.displayNumber, 24) ||
       (channelNumber > 0 ? formatChannelNumber(channelNumber) : 'CH --'),
     sortOrder,
-    directoryVisibility: asVisibility(r.directoryVisibility),
+    directoryVisibility: visibility,
     status: cleanStr(r.status, 32) || undefined,
-    url: u(r.url) ?? publicOrigin,
+    ...(category !== undefined ? { category } : {}),
+    ...(tags ? { tags } : {}),
+    ...(language !== undefined ? { language } : {}),
+    ...(liveState ? { liveState } : {}),
+    url: u(r.url) ?? publicOrigin ?? '',
     publicOrigin,
     broadcasterDid: cleanStr(r.broadcasterDid, 256),
     hlsUrl,

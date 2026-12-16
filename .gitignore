@@ -8,3 +8,4 @@ playwright-report/
 tests/fixtures/generated/
 *.tsbuildinfo
 .DS_Store
+.packed-*/

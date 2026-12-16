@@ -18,7 +18,14 @@
       "maxLength": 40
     },
     "slug": {
-      "type": "string"
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "tagline": {
       "type": "string",
@@ -31,7 +38,7 @@
     "channelNumber": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 999
+      "maximum": 999999
     },
     "displayNumber": {
       "type": "string",
@@ -56,27 +63,129 @@
       "type": "string",
       "maxLength": 32
     },
+    "category": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 64
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "tags": {
+      "maxItems": 24,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+      }
+    },
+    "language": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 16
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "liveState": {
+      "type": "object",
+      "properties": {
+        "isLive": {
+          "type": "boolean"
+        },
+        "channelMode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "lastHeartbeatAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "url": {
-      "type": "string"
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "string",
+          "const": ""
+        }
+      ]
     },
     "publicOrigin": {
-      "type": "string"
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "broadcasterDid": {
       "type": "string",
       "maxLength": 256
     },
     "hlsUrl": {
-      "type": "string"
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "string",
+          "const": ""
+        }
+      ]
     },
     "hlsMasterUrl": {
-      "type": "string"
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "string",
+          "const": ""
+        }
+      ]
     },
     "nowPlayingUrl": {
-      "type": "string"
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "string",
+          "const": ""
+        }
+      ]
     },
     "tvGuideUrl": {
-      "type": "string"
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "string",
+          "const": ""
+        }
+      ]
     },
     "isFeatured": {
       "type": "boolean"

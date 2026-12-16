@@ -1,6 +1,6 @@
 {
   "name": "@ocme/player-embed-sdk",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Origin-pinned postMessage iframe SDK (< 3.5 KB gz) and embed builder helpers for OCME Portable Player",
   "license": "MIT",
   "type": "module",

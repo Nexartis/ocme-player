@@ -155,7 +155,9 @@ export async function fetchBootstrapData(env: Env): Promise<{
           .map((c) => parseOcmeChannelV2(c, { allowLocalDev }))
           .filter((c): c is OcmeChannelV2 => Boolean(c))
       );
-      channels.forEach((c) => KNOWN_CHANNEL_SLUGS.add(c.slug));
+      channels.forEach((c) => {
+        if (c.slug) KNOWN_CHANNEL_SLUGS.add(c.slug);
+      });
       return {
         channels,
         config: parseOcmePlayerConfigV1(data.config, { allowLocalDev }),
@@ -187,7 +189,9 @@ export async function fetchBootstrapData(env: Env): Promise<{
       // continue
     }
   }
-  channels.forEach((c) => KNOWN_CHANNEL_SLUGS.add(c.slug));
+  channels.forEach((c) => {
+    if (c.slug) KNOWN_CHANNEL_SLUGS.add(c.slug);
+  });
 
   const tvGuideBySlug: Record<string, unknown> = {};
   try {

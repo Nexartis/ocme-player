@@ -27,47 +27,111 @@ export const OpaqueHex6Schema = z
   .string()
   .refine((v) => isOpaqueHex6(v), 'Must be an opaque #RRGGBB hex color');
 
-export const OcmeChannelV2Schema = z.object({
-  id: z.string().min(1).max(128),
-  name: z.string().min(1).max(160),
-  shortName: z.string().min(1).max(40),
-  slug: z.string().refine(isValidChannelSlug),
-  tagline: z.string().max(200),
-  description: z.string().max(500).optional(),
-  channelNumber: z.number().int().min(0).max(999),
-  displayNumber: z.string().min(1).max(24),
-  sortOrder: z.number().int(),
-  directoryVisibility: z.enum(['public', 'coming_soon', 'unlisted', 'hidden']),
-  status: z.string().max(32).optional(),
-  url: PublicHttpsUrlSchema,
-  publicOrigin: PublicHttpsOriginSchema,
-  broadcasterDid: z.string().max(256),
-  hlsUrl: PublicHttpsUrlSchema,
-  hlsMasterUrl: PublicHttpsUrlSchema,
-  nowPlayingUrl: PublicHttpsUrlSchema,
-  tvGuideUrl: PublicHttpsUrlSchema,
-  isFeatured: z.boolean(),
-  featuredRank: z.number().int().min(1).max(3).nullable(),
-  featuredBadge: z.string().max(40).nullable(),
-  branding: z.object({
-    displayName: z.string().max(160).optional(),
-    shortName: z.string().max(40).optional(),
-    tagline: z.string().max(200).optional(),
-    isFeatured: z.boolean().optional(),
-    featuredRank: z.number().int().min(1).max(3).nullable().optional(),
-    featuredBadge: z.string().max(40).nullable().optional(),
-    logoUrl: PublicRasterUrlSchema.nullable().optional(),
-    posterUrl: PublicRasterUrlSchema.nullable().optional(),
-    accentColor: OpaqueHex6Schema.nullable().optional(),
-    socialLinks: z
-      .array(z.object({ platform: z.string().min(1).max(32), url: PublicHttpsUrlSchema }))
-      .max(12)
+export const OcmeChannelV2Schema = z
+  .object({
+    id: z.string().min(1).max(128),
+    name: z.string().min(1).max(160),
+    shortName: z.string().min(1).max(40),
+    slug: z.string().refine(isValidChannelSlug).nullable(),
+    tagline: z.string().max(200),
+    description: z.string().max(500).optional(),
+    channelNumber: z.number().int().min(0).max(999_999),
+    displayNumber: z.string().min(1).max(24),
+    sortOrder: z.number().int(),
+    directoryVisibility: z.enum(['public', 'coming_soon', 'unlisted', 'hidden']),
+    status: z.string().max(32).optional(),
+    category: z.string().max(64).nullable().optional(),
+    tags: z.array(z.string().min(1).max(40)).max(24).optional(),
+    language: z.string().max(16).nullable().optional(),
+    liveState: z
+      .object({
+        isLive: z.boolean().optional(),
+        channelMode: z.string().max(32).optional(),
+        lastHeartbeatAt: z.string().max(64).nullable().optional()
+      })
       .optional(),
-    originAliases: z.array(PublicHttpsOriginSchema).max(10).optional(),
-    placeholder: z.boolean().optional()
-  }),
-  version: z.number().int().min(1),
-  updatedAt: z.string().max(64).optional()
+    url: z.union([PublicHttpsUrlSchema, z.literal('')]),
+    publicOrigin: PublicHttpsOriginSchema.nullable(),
+    broadcasterDid: z.string().max(256),
+    hlsUrl: z.union([PublicHttpsUrlSchema, z.literal('')]),
+    hlsMasterUrl: z.union([PublicHttpsUrlSchema, z.literal('')]),
+    nowPlayingUrl: z.union([PublicHttpsUrlSchema, z.literal('')]),
+    tvGuideUrl: z.union([PublicHttpsUrlSchema, z.literal('')]),
+    isFeatured: z.boolean(),
+    featuredRank: z.number().int().min(1).max(3).nullable(),
+    featuredBadge: z.string().max(40).nullable(),
+    branding: z.object({
+      displayName: z.string().max(160).optional(),
+      shortName: z.string().max(40).optional(),
+      tagline: z.string().max(200).optional(),
+      isFeatured: z.boolean().optional(),
+      featuredRank: z.number().int().min(1).max(3).nullable().optional(),
+      featuredBadge: z.string().max(40).nullable().optional(),
+      logoUrl: PublicRasterUrlSchema.nullable().optional(),
+      posterUrl: PublicRasterUrlSchema.nullable().optional(),
+      accentColor: OpaqueHex6Schema.nullable().optional(),
+      socialLinks: z
+        .array(z.object({ platform: z.string().min(1).max(32), url: PublicHttpsUrlSchema }))
+        .max(12)
+        .optional(),
+      originAliases: z.array(PublicHttpsOriginSchema).max(10).optional(),
+      placeholder: z.boolean().optional()
+    }),
+    version: z.number().int().min(1),
+    updatedAt: z.string().max(64).optional()
+  })
+  .superRefine((val, ctx) => {
+    if (val.directoryVisibility !== 'coming_soon') {
+      if (val.slug === null) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['slug'],
+          message: 'slug is required unless directoryVisibility is coming_soon'
+        });
+      }
+      if (val.publicOrigin === null) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['publicOrigin'],
+          message: 'publicOrigin is required unless directoryVisibility is coming_soon'
+        });
+      }
+      for (const field of ['url', 'hlsUrl', 'hlsMasterUrl', 'nowPlayingUrl', 'tvGuideUrl'] as const) {
+        if (val[field] === '') {
+          ctx.addIssue({
+            code: 'custom',
+            path: [field],
+            message: `${field} is required unless directoryVisibility is coming_soon`
+          });
+        }
+      }
+    }
+  });
+
+export const OcmeChannelDirectoryResponseV2Schema = z.object({
+  success: z.boolean(),
+  channels: z.array(OcmeChannelV2Schema),
+  reservations: z
+    .array(
+      z.object({
+        channelNumber: z.number().int().min(1).max(999_999),
+        slug: z.string().refine(isValidChannelSlug).optional(),
+        label: z.string().max(120).optional(),
+        reason: z.string().max(200).optional(),
+        reservedFor: z.string().max(120).optional(),
+        status: z.string().max(32).optional(),
+        createdAt: z.string().max(64).optional()
+      })
+    )
+    .optional(),
+  total: z.number().int().min(0),
+  page: z.number().int().min(1).optional(),
+  limit: z.number().int().min(1).max(1000).optional(),
+  cursor: z.string().max(256).nullable().optional(),
+  nextCursor: z.string().max(256).nullable().optional(),
+  hasMore: z.boolean().optional(),
+  generatedAt: z.string().max(64),
+  requestId: z.string().max(128).optional()
 });
 
 export const OcmePlayerConfigV1Schema = z.object({
@@ -79,7 +143,7 @@ export const OcmePlayerConfigV1Schema = z.object({
   killSwitch: z.object({
     global: z.boolean(),
     reason: z.string().max(200).optional(),
-    disabledChannels: z.array(z.string().max(80)).max(128).optional(),
+    disabledChannels: z.array(z.string().max(80)).max(1000).optional(),
     disabledWorks: z.array(z.string().max(256)).max(256).optional(),
     blockedEmbedOrigins: z.array(PublicHttpsOriginSchema).max(128).optional()
   }),
@@ -112,7 +176,7 @@ export const OcmePlaybackManifestV1Schema = z.object({
   kind: z.enum(['live-channel', 'vod-wheel', 'creator-work']),
   authStrategy: z.enum(['public', 'omarchy-sentinel-session', 'cookie-session']),
   status: z.enum(['live', 'vod', 'offline', 'coming_soon', 'preparing']),
-  channelNumber: z.number().int().min(1).max(999).optional(),
+  channelNumber: z.number().int().min(1).max(999_999).optional(),
   slug: z.string().refine(isValidChannelSlug).optional(),
   title: z.string().min(1).max(200),
   subtitle: z.string().max(200).optional(),

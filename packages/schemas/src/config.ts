@@ -171,7 +171,7 @@ export function parseOcmePlayerConfigV1(
     killSwitch: {
       global: Boolean(ksRaw.global),
       reason: cleanStr(ksRaw.reason, 200) || undefined,
-      disabledChannels: cleanStringList(ksRaw.disabledChannels, 128, 80),
+      disabledChannels: cleanStringList(ksRaw.disabledChannels, 1000, 80),
       disabledWorks: cleanStringList(ksRaw.disabledWorks, 256, 256),
       blockedEmbedOrigins
     },
