@@ -405,5 +405,33 @@ describe('@ocme/player-schemas', () => {
         killSwitch: { global: false, disabledChannels: disabled1005 }
       }).success
     ).toBe(false);
+
+    // Supports long SCID-first DIDs (>256 up to 512 chars) across channel, config, and manifest schemas
+    const longId = 'a'.repeat(230);
+    const longScidDid = `did:webvh:QmYEVwi46LZJJNXgxjxQdTtb9RyYHyZrBz7H9CaEDMvE6x:did.ocmeregistry.com:content:${longId}`;
+    expect(longScidDid.length).toBeGreaterThan(256);
+    expect(longScidDid.length).toBeLessThan(512);
+    expect(isValidOcmeDid(longScidDid)).toBe(true);
+
+    const cfgLong = parseOcmePlayerConfigV1({
+      schemaVersion: 1,
+      killSwitch: { global: false, disabledWorks: [longScidDid] }
+    });
+    expect(cfgLong.killSwitch.disabledWorks).toEqual([longScidDid]);
+    expect(() => OcmePlayerConfigV1Schema.parse(cfgLong)).not.toThrow();
+
+    const chLong = parseOcmeChannelV2({
+      id: 'ch-long-did',
+      name: 'Long DID Channel',
+      shortName: 'LONG',
+      slug: 'long-did-ch',
+      tagline: 'Long SCID DID support',
+      channelNumber: 1099,
+      directoryVisibility: 'public',
+      publicOrigin: 'https://long.example.com',
+      broadcasterDid: longScidDid
+    });
+    expect(chLong?.broadcasterDid).toBe(longScidDid);
+    expect(() => OcmeChannelV2Schema.parse(chLong)).not.toThrow();
   });
 });

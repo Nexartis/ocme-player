@@ -172,7 +172,7 @@ export function parseOcmePlayerConfigV1(
       global: Boolean(ksRaw.global),
       reason: cleanStr(ksRaw.reason, 200) || undefined,
       disabledChannels: cleanStringList(ksRaw.disabledChannels, 1000, 80),
-      disabledWorks: cleanStringList(ksRaw.disabledWorks, 256, 256),
+      disabledWorks: cleanStringList(ksRaw.disabledWorks, 256, 512),
       blockedEmbedOrigins
     },
     features: {

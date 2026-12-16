@@ -52,7 +52,7 @@ export const OcmeChannelV2Schema = z
       .optional(),
     url: z.union([PublicHttpsUrlSchema, z.literal('')]),
     publicOrigin: PublicHttpsOriginSchema.nullable(),
-    broadcasterDid: z.string().max(256),
+    broadcasterDid: z.string().max(512),
     hlsUrl: z.union([PublicHttpsUrlSchema, z.literal('')]),
     hlsMasterUrl: z.union([PublicHttpsUrlSchema, z.literal('')]),
     nowPlayingUrl: z.union([PublicHttpsUrlSchema, z.literal('')]),
@@ -144,7 +144,7 @@ export const OcmePlayerConfigV1Schema = z.object({
     global: z.boolean(),
     reason: z.string().max(200).optional(),
     disabledChannels: z.array(z.string().max(80)).max(1000).optional(),
-    disabledWorks: z.array(z.string().max(256)).max(256).optional(),
+    disabledWorks: z.array(z.string().max(512)).max(256).optional(),
     blockedEmbedOrigins: z.array(PublicHttpsOriginSchema).max(128).optional()
   }),
   features: z.object({

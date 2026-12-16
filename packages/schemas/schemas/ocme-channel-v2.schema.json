@@ -141,7 +141,7 @@
     },
     "broadcasterDid": {
       "type": "string",
-      "maxLength": 256
+      "maxLength": 512
     },
     "hlsUrl": {
       "anyOf": [

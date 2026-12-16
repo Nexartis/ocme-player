@@ -32,6 +32,74 @@ import {
 import { QoETelemetryReporter } from './telemetry.js';
 import { WebMcpManager } from './webmcp.js';
 
+const SCID_SEGMENT_RE = /^z?[1-9A-HJ-NP-Za-km-z]{44,48}$/;
+const HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
+
+function parseKillSwitchWebvhDid(raw: string): { envBucket: string; kind: string; canonicalId: string } | null {
+  if (!raw || /[\u0000-\u0020\u007f\s]/.test(raw)) return null;
+  const parts = raw.split(':');
+  if (parts.length < 5 || parts[0] !== 'did' || parts[1] !== 'webvh') return null;
+
+  let domain: string;
+  let kind: string;
+  let rest: string[];
+  if (
+    parts.length >= 6 &&
+    SCID_SEGMENT_RE.test(parts[2] ?? '') &&
+    (parts[3]?.includes('.') ?? false) &&
+    HOSTNAME_RE.test((parts[3] ?? '').toLowerCase())
+  ) {
+    domain = parts[3]!.toLowerCase();
+    kind = (parts[4] ?? '').toLowerCase();
+    rest = parts.slice(5);
+  } else if ((parts[2]?.includes('.') ?? false) && HOSTNAME_RE.test((parts[2] ?? '').toLowerCase())) {
+    domain = parts[2]!.toLowerCase();
+    kind = (parts[3] ?? '').toLowerCase();
+    rest = parts.slice(4);
+  } else {
+    return null;
+  }
+
+  if (kind === 'split-sheet') kind = 'splitsheet';
+  if (!kind || rest.length === 0 || rest.some((seg) => seg.length === 0)) return null;
+  const validShowrunnerSite = kind === 'showrunner' && rest.length === 3 && rest[1]!.toLowerCase() === 'site';
+  if (rest.length !== 1 && !validShowrunnerSite) return null;
+  if (validShowrunnerSite) rest = [rest[0]!, 'site', rest[2]!];
+
+  const envBucket =
+    domain === 'prod.ocmeregistry.com' || domain === 'did.ocmeregistry.com'
+      ? 'prod'
+      : domain === 'dev.ocmeregistry.com'
+        ? 'dev'
+        : domain === 'local-did.ocmeregistry.com'
+          ? 'local'
+          : `host:${domain}`;
+  return { envBucket, kind, canonicalId: rest.join(':') };
+}
+
+function isWorkDisabledByKillSwitch(contentDid: string, disabledWorks?: readonly string[]): boolean {
+  const target = contentDid.trim();
+  if (!target || !disabledWorks || disabledWorks.length === 0) return false;
+  const parsedTarget = parseKillSwitchWebvhDid(target);
+  for (const entry of disabledWorks) {
+    const candidate = typeof entry === 'string' ? entry.trim() : '';
+    if (!candidate) continue;
+    if (candidate === target) return true;
+    if (parsedTarget) {
+      const parsedCandidate = parseKillSwitchWebvhDid(candidate);
+      if (
+        parsedCandidate &&
+        parsedCandidate.kind === parsedTarget.kind &&
+        parsedCandidate.envBucket === parsedTarget.envBucket &&
+        parsedCandidate.canonicalId === parsedTarget.canonicalId
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export const OCME_PLAYER_VERSION = '0.3.0';
 
 export interface OcmeDirectStreamInput {
@@ -856,7 +924,10 @@ export class OcmePlayerController {
 
     if (
       manifest.provenance.contentDid &&
-      this.state.config.killSwitch.disabledWorks?.includes(manifest.provenance.contentDid)
+      isWorkDisabledByKillSwitch(
+        manifest.provenance.contentDid,
+        this.state.config.killSwitch.disabledWorks
+      )
     ) {
       this.teardownAndStop({
         ...(!options?.fromChannel ? { activeChannel: null } : {}),

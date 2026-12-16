@@ -26,7 +26,7 @@ const BLOCKED_BASES = [
 
 const NUMERIC_OR_HEX_LABEL_RE = /^(?:\d+|0x[0-9a-f]+|0[0-7]+)$/i;
 const CONTROL_OR_SPACE_RE = /[\u0000-\u001f\u007f\s]/;
-const DID_RE = /^did:(?:ocme|webvh|web):[A-Za-z0-9._:-]{3,256}$/;
+const DID_RE = /^did:(?:ocme|webvh|web):[A-Za-z0-9._:-]{3,512}$/;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const LOCAL_ASSET_RE = /^[a-zA-Z0-9._/-]+$/;
 

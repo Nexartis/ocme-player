@@ -269,7 +269,7 @@ export function parseOcmeChannelV2(
     ...(liveState ? { liveState } : {}),
     url: u(r.url) ?? publicOrigin ?? '',
     publicOrigin,
-    broadcasterDid: cleanStr(r.broadcasterDid, 256),
+    broadcasterDid: cleanStr(r.broadcasterDid, 512),
     hlsUrl,
     hlsMasterUrl,
     nowPlayingUrl,

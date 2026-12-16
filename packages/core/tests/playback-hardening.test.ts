@@ -987,4 +987,73 @@ describe('@ocme/player-core v0.3.0 playback hardening & direct-stream mode', () 
 
     engine.dispose();
   });
+
+  it('enforces killSwitch.disabledWorks across legacy/SCID-first and prod/did equivalence while isolating dev vs prod', async () => {
+    const scid44 = 'QmcRD4wkPPi6dig81r5sLj9Zm1gDCL4zgpEj9CfuRrGbz';
+    const scidDid = `did:webvh:${scid44}:did.ocmeregistry.com:content:track-killed`;
+    const legacyProdDid = 'did:webvh:prod.ocmeregistry.com:content:track-killed';
+    const devDid = `did:webvh:${scid44}:dev.ocmeregistry.com:content:track-killed`;
+
+    const releaseMock = vi.fn(async () => {});
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 Chrome/130.0.0.0',
+      wakeLock: {
+        request: vi.fn(async () => ({ release: releaseMock }))
+      }
+    });
+
+    const video = createMockVideo();
+    const ctrl = new OcmePlayerController({ mode: 'cinema' });
+    ctrl.attachMedia(video as unknown as HTMLMediaElement);
+    ctrl.setConfig({
+      schemaVersion: 1,
+      killSwitch: {
+        global: false,
+        disabledWorks: [legacyProdDid]
+      }
+    });
+
+    // Dev DID with matching SCID/id must NOT be blocked by prod kill-switch
+    await ctrl.loadManifest({
+      schemaVersion: 1,
+      kind: 'creator-work',
+      authStrategy: 'public',
+      status: 'vod',
+      title: 'Dev Track',
+      sources: [{ url: 'https://cdn.example.com/dev.m3u8', type: 'hls' }],
+      provenance: {
+        c2paVerificationState: 'none',
+        contentDid: devDid,
+        creators: [],
+        splitState: 'unallocated'
+      }
+    });
+    expect(ctrl.getState().error).toBeNull();
+    video.paused = false;
+    video.dispatch('playing');
+    await Promise.resolve();
+    expect(ctrl.getState().isPlaying).toBe(true);
+
+    // SCID-first did.ocmeregistry.com variant of killed prod work MUST be blocked
+    releaseMock.mockClear();
+    await ctrl.loadManifest({
+      schemaVersion: 1,
+      kind: 'creator-work',
+      authStrategy: 'public',
+      status: 'vod',
+      title: 'Killed Prod Work',
+      sources: [{ url: 'https://cdn.example.com/killed.m3u8', type: 'hls' }],
+      provenance: {
+        c2paVerificationState: 'none',
+        contentDid: scidDid,
+        creators: [],
+        splitState: 'unallocated'
+      }
+    });
+    expect(ctrl.getState().isPlaying).toBe(false);
+    expect(ctrl.getState().error?.code).toBe('ERR_WORK_DISABLED');
+    expect(releaseMock).toHaveBeenCalled();
+
+    ctrl.dispose();
+  });
 });
