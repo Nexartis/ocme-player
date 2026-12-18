@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bundleControlledPlayer } from '../../examples/sveltekit-ssr-smoke/bundle-client.mjs';
 import { createApp } from '../../apps/embed-edge/dist/index.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -307,6 +308,17 @@ const server = createServer(async (req, res) => {
       'Cross-Origin-Resource-Policy': 'cross-origin'
     });
     res.end(readFileSync(full));
+    return;
+  }
+
+  if (path === '/svelte-harness') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><body><script src="/controlled-player.js"></script></body>');
+    return;
+  }
+  if (path === '/controlled-player.js') {
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+    res.end(await bundleControlledPlayer());
     return;
   }
 
