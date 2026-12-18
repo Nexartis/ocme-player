@@ -223,6 +223,33 @@ test.describe('OCME Portable Player E2E Matrix', () => {
     expect(blockedRequests).toHaveLength(0);
   });
 
+  test('Svelte onready fires once with a bound, configured player', async ({ page }) => {
+    await page.goto('/svelte-harness');
+    const log = page.locator('body');
+    await expect(log).toHaveAttribute('data-ready-calls', '1');
+    await expect(log).toHaveAttribute('data-bound', 'true');
+    await expect(log).toHaveAttribute('data-policy', 'muted-autoplay');
+    await page.getByRole('button', { name: 'Next program' }).click();
+    await expect(page.locator('video')).toHaveJSProperty('paused', false);
+    await expect(log).toHaveAttribute('data-ready-calls', '1');
+  });
+
+  test('Svelte onready skips a player synchronously unmounted after connection', async ({ page }) => {
+    await page.goto('/svelte-harness?unmount');
+    await expect(page.locator('body')).toHaveAttribute('data-connected', 'yes');
+    await expect(page.locator('ocme-player')).toHaveCount(0);
+    await expect(page.locator('body')).toHaveAttribute('data-ready-calls', '0');
+  });
+
+  test('Svelte ambient player leaves the parent audio control clickable', async ({ page }) => {
+    await page.goto('/svelte-harness?hero');
+    const video = page.locator('video');
+    await expect(video).toHaveJSProperty('muted', true);
+    await expect(video).toHaveJSProperty('paused', false);
+    await page.getByRole('button', { name: 'Sound', exact: true }).click({ timeout: 2000 });
+    await expect(video).toHaveJSProperty('muted', false);
+  });
+
   test('Svelte controlled mute applies before playback and does not reload the source', async ({ page }) => {
     await page.goto('/svelte-harness');
     const player = page.locator('ocme-player');
