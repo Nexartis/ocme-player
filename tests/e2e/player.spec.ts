@@ -223,6 +223,34 @@ test.describe('OCME Portable Player E2E Matrix', () => {
     expect(blockedRequests).toHaveLength(0);
   });
 
+  test('Svelte controlled mute applies before playback and does not reload the source', async ({ page }) => {
+    await page.goto('/svelte-harness');
+    const player = page.locator('ocme-player');
+    const video = player.locator('video');
+    const unmute = player.locator('[data-act="unmute"]');
+    await expect(unmute).toBeVisible();
+    await expect(video).toHaveJSProperty('muted', true);
+    const start = await video.evaluate((v: HTMLVideoElement) => {
+      v.addEventListener('loadstart', () => { v.dataset.reloaded = 'yes'; });
+      return v.currentTime;
+    });
+
+    await unmute.click();
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(start + 0.25);
+    await expect(video).toHaveJSProperty('muted', false);
+    await expect(unmute).toBeHidden();
+    await player.locator('.hud [data-act="mute"]').click();
+    await expect(unmute).toBeVisible();
+    await unmute.press('Enter');
+    await expect(video).toHaveJSProperty('muted', false);
+    await expect(video).not.toHaveAttribute('data-reloaded', 'yes');
+
+    await page.getByRole('button', { name: 'Next program' }).click();
+    await expect(video).toHaveAttribute('data-reloaded', 'yes');
+    await expect(video).toHaveJSProperty('paused', false);
+    await expect(video).toHaveJSProperty('muted', false);
+  });
+
   test('4. WCAG 2.2 AA (axe-core), keyboard scoping, Escape focus restore, adversarial skins & rem isolation', async ({
     page
   }) => {

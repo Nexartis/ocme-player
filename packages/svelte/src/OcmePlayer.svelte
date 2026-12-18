@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { OcmePlayerState } from '@ocme/player-core';
   import type {
     OcmeChannelV2,
@@ -76,11 +76,28 @@
     el.collapsed = collapsed;
     el.dismissable = dismissable;
     el.dismissed = dismissed;
-    if (manifest !== undefined) el.manifest = manifest;
-    if (config !== undefined) el.config = config;
     if (channels !== undefined) el.channels = channels;
     if (typeof skin !== 'string') el.skin = skin;
   });
+
+  // Loading a manifest starts a new media session. Apply the initial policy
+  // first, and never reload the source when a mute event updates that policy.
+  $effect(() => {
+    if (el && config !== undefined) el.config = config;
+  });
+
+  $effect(() => {
+    if (el && manifest !== undefined) el.manifest = manifest;
+  });
+
+  function handleState(event: CustomEvent<OcmePlayerState>) {
+    // The controller emits its defaults before attaching media. Feeding these
+    // back into a controlled player can overwrite the requested startup mute.
+    if (!event.detail.ready) return;
+    // A property setter can synchronously emit state. Reads by the parent
+    // must not become dependencies of the effect that set the property.
+    untrack(() => onstate?.(event.detail));
+  }
 
   export function getElement(): OcmePlayerElement | undefined {
     return el;
@@ -103,7 +120,7 @@
   {poster}
   allow-local-dev={allowLocalDev ? 'true' : undefined}
   onocme-ready={(e: CustomEvent<{ version: string }>) => onready?.(e.detail)}
-  onocme-state={(e: CustomEvent<OcmePlayerState>) => onstate?.(e.detail)}
+  onocme-state={handleState}
   onocme-timeupdate={(e: CustomEvent<{ currentTimeSec: number; durationSec: number }>) =>
     ontimeupdate?.(e.detail)}
   onocme-channel-change={(e: CustomEvent) => onchannelchange?.(e.detail)}
