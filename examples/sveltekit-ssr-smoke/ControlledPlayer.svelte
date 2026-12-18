@@ -2,6 +2,10 @@
   import { OcmePlayer } from '@ocme/player-svelte';
   import { DEFAULT_PLAYER_CONFIG_V1 } from '@ocme/player-schemas/runtime';
 
+  let { reportReady } = $props();
+  let player = $state();
+  const hero = location.search === '?hero';
+
   // A broadcaster carries the user's mute choice into the next program.
   let muted = $state(true);
   let program = $state(1);
@@ -21,11 +25,20 @@
 </script>
 
 <OcmePlayer
+  bind:this={player}
+  mode={hero ? 'hero-ambient' : 'cinema'}
   allowLocalDev
   {manifest}
   {config}
+  onready={({ version }) => reportReady(player?.getElement(), version)}
   onstate={(state) => {
     if (muted !== state.muted) muted = state.muted;
   }}
 />
 <button onclick={() => program++}>Next program</button>
+{#if hero}
+  <button
+    style="position: absolute; z-index: 3; top: 15px; left: 15px; width: 48px; height: 48px"
+    onclick={() => player.getElement().setMuted(false)}
+  >Sound</button>
+{/if}

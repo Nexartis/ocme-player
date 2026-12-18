@@ -10,9 +10,25 @@ export async function bundleControlledPlayer() {
     stdin: {
       resolveDir: dirname(fileURLToPath(import.meta.url)),
       contents: `
-        import { mount } from 'svelte';
+        import { flushSync, mount, unmount } from 'svelte';
         import ControlledPlayer from './ControlledPlayer.svelte';
-        mount(ControlledPlayer, {target: document.body});
+        const log = document.body.dataset;
+        log.readyCalls = '0';
+        document.addEventListener('ocme-ready', () => { log.connected = 'yes'; });
+        const app = mount(ControlledPlayer, {
+          target: document.body,
+          props: {
+            reportReady(element, version) {
+              log.readyCalls = String(Number(log.readyCalls) + 1);
+              log.bound = String(Boolean(element?.isConnected && element.playerController && version));
+              log.policy = element?.getPlaybackState()?.config.autoplayPolicy;
+            }
+          }
+        });
+        if (location.search === '?unmount') {
+          flushSync();
+          unmount(app);
+        }
       `
     },
     bundle: true,

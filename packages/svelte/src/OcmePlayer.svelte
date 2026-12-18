@@ -90,6 +90,16 @@
     if (el && manifest !== undefined) el.manifest = manifest;
   });
 
+  function handleReady(event: CustomEvent<{ version: string }>) {
+    // The element can connect before Svelte binds the parent component ref.
+    // Let this mount finish before a consumer uses getElement() to tune.
+    const target = event.currentTarget;
+    const detail = event.detail;
+    queueMicrotask(() => {
+      if (el?.isConnected && el === target) onready?.(detail);
+    });
+  }
+
   function handleState(event: CustomEvent<OcmePlayerState>) {
     // The controller emits its defaults before attaching media. Feeding these
     // back into a controlled player can overwrite the requested startup mute.
@@ -104,8 +114,10 @@
   }
 </script>
 
+<!-- Keep the ambient player's shadow controls below the host page's audio overlay. -->
 <ocme-player
   bind:this={el}
+  style:isolation={mode === 'hero-ambient' ? 'isolate' : null}
   {mode}
   collapsed={collapsed ? 'true' : 'false'}
   dismissable={dismissable ? 'true' : 'false'}
@@ -119,7 +131,7 @@
   worker-path={workerPath}
   {poster}
   allow-local-dev={allowLocalDev ? 'true' : undefined}
-  onocme-ready={(e: CustomEvent<{ version: string }>) => onready?.(e.detail)}
+  onocme-ready={handleReady}
   onocme-state={handleState}
   onocme-timeupdate={(e: CustomEvent<{ currentTimeSec: number; durationSec: number }>) =>
     ontimeupdate?.(e.detail)}
