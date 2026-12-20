@@ -1,6 +1,6 @@
 {
   "name": "@ocme/player-schemas",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Canonical MIT schemas, SSRF validators, perceptual contrast clamping, and JSON Schema Draft 2020-12 contracts for OCME Portable Player",
   "license": "MIT",
   "type": "module",
