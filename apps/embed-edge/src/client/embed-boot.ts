@@ -180,10 +180,15 @@ function getEmbedSessionId(): string {
       return existing;
     }
   } catch { /* ignore */ }
-  embedSessionId =
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : `emb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    embedSessionId = crypto.randomUUID();
+  } else if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    embedSessionId = `emb_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+  } else {
+    embedSessionId = `emb_${Date.now().toString(36)}_fallback`;
+  }
   try { sessionStorage.setItem(EMBED_SESSION_KEY, embedSessionId); } catch { /* ignore */ }
   return embedSessionId;
 }
