@@ -100,7 +100,7 @@ function isWorkDisabledByKillSwitch(contentDid: string, disabledWorks?: readonly
   return false;
 }
 
-export const OCME_PLAYER_VERSION = '0.3.0';
+export const OCME_PLAYER_VERSION = '0.3.1';
 
 export interface OcmeDirectStreamInput {
   hlsUrl: string;
