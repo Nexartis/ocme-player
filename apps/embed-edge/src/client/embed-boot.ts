@@ -168,9 +168,95 @@ window.addEventListener('message', (ev) => {
   }
 });
 
+// Lean first-party embed viewer telemetry (/api/telemetry/viewer, credentials:'omit', ephemeral sessionStorage UUID)
+const EMBED_SESSION_KEY = 'ocme.viewer.session.v1';
+let embedSessionId = '';
+function getEmbedSessionId(): string {
+  if (embedSessionId) return embedSessionId;
+  try {
+    const existing = sessionStorage.getItem(EMBED_SESSION_KEY);
+    if (existing && /^[A-Za-z0-9._:-]{8,128}$/.test(existing)) {
+      embedSessionId = existing;
+      return existing;
+    }
+  } catch { /* ignore */ }
+  embedSessionId =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `emb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  try { sessionStorage.setItem(EMBED_SESSION_KEY, embedSessionId); } catch { /* ignore */ }
+  return embedSessionId;
+}
+
+let activeEmbedOrigin: string | null = null;
+let embedStarted = false;
+let embedPlaying = false;
+let embedLastFlushMs = 0;
+
+function postEmbedViewerEvent(
+  origin: string,
+  event: 'start' | 'heartbeat' | 'end',
+  watchDeltaSec?: number
+): void {
+  const safeOrigin = normalizeHttpsOrigin(origin, meta.allowLocalDev);
+  if (!safeOrigin || typeof fetch !== 'function') return;
+  const body = JSON.stringify({
+    schemaVersion: 1,
+    sessionId: getEmbedSessionId(),
+    event,
+    surface: 'embed',
+    mode: 'live',
+    ...(watchDeltaSec !== undefined ? { watchDeltaSec: Math.max(0, Math.min(75, Math.round(watchDeltaSec))) } : {})
+  });
+  void fetch(`${safeOrigin}/api/telemetry/viewer`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'omit',
+    keepalive: true,
+    body
+  }).catch(() => {});
+}
+
+setInterval(() => {
+  if (!activeEmbedOrigin || !embedStarted || !embedPlaying) return;
+  if (document.visibilityState === 'hidden') return;
+  const now = Date.now();
+  const deltaSec = Math.round((now - embedLastFlushMs) / 1000);
+  if (deltaSec >= 15) {
+    embedLastFlushMs = now;
+    postEmbedViewerEvent(activeEmbedOrigin, 'heartbeat', deltaSec);
+  }
+}, 60_000);
+
+window.addEventListener('pagehide', () => {
+  if (activeEmbedOrigin && embedStarted) {
+    const deltaSec = embedPlaying ? Math.round((Date.now() - embedLastFlushMs) / 1000) : 0;
+    postEmbedViewerEvent(activeEmbedOrigin, 'end', deltaSec);
+    embedStarted = false;
+    embedPlaying = false;
+  }
+});
+
 player.addEventListener('ocme-state', (ev) => {
   const s = (ev as CustomEvent).detail;
   if (!s) return;
+  const origin = typeof s.activeChannel?.publicOrigin === 'string' ? s.activeChannel.publicOrigin : null;
+  if (origin && origin !== activeEmbedOrigin) {
+    if (activeEmbedOrigin && embedStarted) {
+      postEmbedViewerEvent(activeEmbedOrigin, 'end', embedPlaying ? Math.round((Date.now() - embedLastFlushMs) / 1000) : 0);
+    }
+    activeEmbedOrigin = origin;
+    embedStarted = false;
+    embedPlaying = false;
+  }
+  if (activeEmbedOrigin && s.isPlaying && !embedStarted) {
+    embedStarted = true;
+    embedPlaying = true;
+    embedLastFlushMs = Date.now();
+    postEmbedViewerEvent(activeEmbedOrigin, 'start');
+  } else {
+    embedPlaying = Boolean(s.isPlaying);
+  }
   sendToParent('ocme:state', {
     isPlaying: s.isPlaying,
     muted: s.muted,

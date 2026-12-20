@@ -205,6 +205,11 @@ export class OcmePlayerController {
   private workerPath?: string;
   private zapTimer: ReturnType<typeof setTimeout> | null = null;
   private nowPlayingTimer: ReturnType<typeof setInterval> | null = null;
+  private telemetryHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private loadStartedAtMs = 0;
+  private hasReportedStartup = false;
+  private bufferingStartedAtMs = 0;
+  private rebufferCount = 0;
   private manifestGen = 0;
   private userPaused = false;
   private directStreamInput: OcmeDirectStreamInput | null = null;
@@ -374,23 +379,41 @@ export class OcmePlayerController {
         this.syncWakeLock();
         if (!media.muted) mediaCoordinator.claimActive(this.instanceId);
         mediaCoordinator.updateMetadata(this.instanceId);
-        if (this.state.manifest) {
-          this.telemetry.report({
-            event: 'startup',
-            surfaceMode: this.state.mode,
-            targetType: this.state.manifest.kind === 'live-channel' ? 'channel' : 'work',
-            targetId: this.state.manifest.slug || this.state.manifest.provenance.contentDid || 'unknown',
-            playerVersion: OCME_PLAYER_VERSION
-          });
+        if (this.bufferingStartedAtMs > 0 && this.hasReportedStartup) {
+          const stalledMs = Math.max(0, Date.now() - this.bufferingStartedAtMs);
+          this.bufferingStartedAtMs = 0;
+          if (stalledMs >= 8000) {
+            this.reportQoE('stall', { stalledMs, rebufferCount: this.rebufferCount });
+          }
         }
+        if (!this.hasReportedStartup) {
+          this.hasReportedStartup = true;
+          const startupMs = this.loadStartedAtMs > 0 ? Math.max(0, Date.now() - this.loadStartedAtMs) : undefined;
+          this.reportQoE('startup', { startupMs });
+        }
+        this.startTelemetryHeartbeat();
       },
       onPaused: () => {
         this.userPaused = this.engine?.isUserPaused() ?? true;
         this.patch({ isPlaying: false, isBuffering: false });
+        this.stopTelemetryHeartbeat();
         this.syncWakeLock();
         mediaCoordinator.updateMetadata(this.instanceId);
       },
-      onBuffering: (isBuffering) => this.patch({ isBuffering }),
+      onBuffering: (isBuffering) => {
+        this.patch({ isBuffering });
+        if (isBuffering && this.hasReportedStartup && this.bufferingStartedAtMs === 0) {
+          this.bufferingStartedAtMs = Date.now();
+          this.rebufferCount += 1;
+          this.reportQoE('rebuffer', { rebufferCount: this.rebufferCount });
+        } else if (!isBuffering && this.bufferingStartedAtMs > 0 && this.hasReportedStartup) {
+          const stalledMs = Math.max(0, Date.now() - this.bufferingStartedAtMs);
+          this.bufferingStartedAtMs = 0;
+          if (stalledMs >= 8000) {
+            this.reportQoE('stall', { stalledMs, rebufferCount: this.rebufferCount });
+          }
+        }
+      },
       onTimeUpdate: (currentTimeSec, durationSec) => {
         this.patch({ currentTimeSec, durationSec });
         mediaCoordinator.updatePosition(this.instanceId);
@@ -710,6 +733,21 @@ export class OcmePlayerController {
       subtitle: guide?.nowPlaying?.title || target.tagline,
       isLive: isPlayableChannel(target)
     });
+
+    const isChannelSwitch = Boolean(this.state.activeChannel && this.state.activeChannel.id !== target.id);
+    this.loadStartedAtMs = Date.now();
+    this.hasReportedStartup = false;
+    this.bufferingStartedAtMs = 0;
+    this.rebufferCount = 0;
+    if (isChannelSwitch) {
+      this.telemetry.report({
+        event: 'zap',
+        surfaceMode: this.state.mode,
+        targetType: 'channel',
+        targetId: target.slug || String(target.channelNumber) || 'unknown',
+        playerVersion: OCME_PLAYER_VERSION
+      });
+    }
 
     this.patch({
       activeChannel: target,
@@ -1234,9 +1272,47 @@ export class OcmePlayerController {
     });
   }
 
+  private reportQoE(
+    event: 'startup' | 'rebuffer' | 'stall' | 'heartbeat' | 'zap',
+    extra: { startupMs?: number; rebufferCount?: number; stalledMs?: number } = {}
+  ): void {
+    const m = this.state.manifest;
+    if (!m) return;
+    const rawBr = this.state.stats.bitrateKbps;
+    const bitrateKbps = typeof rawBr === 'number' && Number.isFinite(rawBr) && rawBr > 0 ? Math.round(rawBr) : undefined;
+    this.telemetry.report({
+      event,
+      surfaceMode: this.state.mode,
+      targetType: m.kind === 'live-channel' ? 'channel' : 'work',
+      targetId: m.slug || m.provenance.contentDid || 'unknown',
+      playerVersion: OCME_PLAYER_VERSION,
+      ...(extra.startupMs !== undefined ? { startupMs: Math.round(extra.startupMs) } : {}),
+      ...(extra.rebufferCount !== undefined ? { rebufferCount: extra.rebufferCount } : {}),
+      ...(extra.stalledMs !== undefined ? { stalledMs: Math.round(extra.stalledMs) } : {}),
+      ...(bitrateKbps !== undefined ? { bitrateKbps } : {})
+    });
+  }
+
+  private startTelemetryHeartbeat(): void {
+    if (this.telemetryHeartbeatTimer) return;
+    this.telemetryHeartbeatTimer = setInterval(() => {
+      if (this.state.isPlaying && !this.state.isBuffering) {
+        this.reportQoE('heartbeat');
+      }
+    }, 30_000);
+  }
+
+  private stopTelemetryHeartbeat(): void {
+    if (this.telemetryHeartbeatTimer) {
+      clearInterval(this.telemetryHeartbeatTimer);
+      this.telemetryHeartbeatTimer = null;
+    }
+  }
+
   dispose(): void {
     if (this.zapTimer) clearTimeout(this.zapTimer);
     if (this.nowPlayingTimer) clearInterval(this.nowPlayingTimer);
+    this.stopTelemetryHeartbeat();
     if (this.media) {
       this.media.removeEventListener('enterpictureinpicture', this.onEnterPip);
       this.media.removeEventListener('leavepictureinpicture', this.onLeavePip);
