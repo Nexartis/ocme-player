@@ -31,6 +31,7 @@ export class QoETelemetryReporter {
     startupMs?: number;
     rebufferCount?: number;
     stalledMs?: number;
+    bitrateKbps?: number;
     errorCategory?: TelemetryErrorCategory;
   }): void {
     if (!this.endpoint || typeof fetch !== 'function') return;
@@ -53,6 +54,7 @@ export class QoETelemetryReporter {
     void fetch(this.endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'omit',
       body,
       keepalive: true
     }).catch(() => {

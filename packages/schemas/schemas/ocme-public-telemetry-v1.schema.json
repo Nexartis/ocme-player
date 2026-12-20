@@ -57,6 +57,11 @@
       "minimum": 0,
       "maximum": 600000
     },
+    "bitrateKbps": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100000
+    },
     "errorCategory": {
       "type": "string",
       "enum": [

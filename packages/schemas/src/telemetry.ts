@@ -14,6 +14,7 @@ export interface OcmePublicTelemetryV1 {
   startupMs?: number;
   rebufferCount?: number;
   stalledMs?: number;
+  bitrateKbps?: number;
   errorCategory?: TelemetryErrorCategory;
 }
 
@@ -64,6 +65,7 @@ export function parseOcmePublicTelemetryV1(raw: unknown): OcmePublicTelemetryV1 
     'startupMs',
     'rebufferCount',
     'stalledMs',
+    'bitrateKbps',
     'errorCategory'
   ]);
   for (const k of Object.keys(r)) {
@@ -92,6 +94,7 @@ export function parseOcmePublicTelemetryV1(raw: unknown): OcmePublicTelemetryV1 
       ? { rebufferCount: optBoundedInt(r.rebufferCount, 0, 1000) }
       : {}),
     ...(r.stalledMs !== undefined ? { stalledMs: optBoundedInt(r.stalledMs, 0, 600_000) } : {}),
+    ...(r.bitrateKbps !== undefined ? { bitrateKbps: optBoundedInt(r.bitrateKbps, 0, 100_000) } : {}),
     ...(r.errorCategory !== undefined
       ? { errorCategory: r.errorCategory as TelemetryErrorCategory }
       : {})
