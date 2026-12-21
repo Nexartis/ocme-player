@@ -13,6 +13,7 @@
 
   let {
     mode = 'cinema',
+    ambientControls = 'pill',
     collapsed = false,
     skin = 'ocme-liquid-glass',
     channel,
@@ -39,6 +40,7 @@
     children
   }: {
     mode?: PlayerSurfaceMode;
+    ambientControls?: 'pill' | 'badge-only' | 'none';
     collapsed?: boolean;
     skin?: string | OcmeSkinV2;
     channel?: string;
@@ -76,6 +78,7 @@
     el.collapsed = collapsed;
     el.dismissable = dismissable;
     el.dismissed = dismissed;
+    if (mode === 'hero-ambient') el.ambientControls = ambientControls;
     if (channels !== undefined) el.channels = channels;
     if (typeof skin !== 'string') el.skin = skin;
   });
@@ -119,6 +122,7 @@
   bind:this={el}
   style:isolation={mode === 'hero-ambient' ? 'isolate' : null}
   {mode}
+  ambient-controls={mode === 'hero-ambient' ? ambientControls : undefined}
   collapsed={collapsed ? 'true' : 'false'}
   dismissable={dismissable ? 'true' : 'false'}
   dismissed={dismissed ? 'true' : 'false'}

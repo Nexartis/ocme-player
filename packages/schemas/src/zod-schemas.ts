@@ -381,6 +381,7 @@ export const OcmePublicTelemetryV1Schema = z
     startupMs: z.number().int().min(0).max(120_000).optional(),
     rebufferCount: z.number().int().min(0).max(1000).optional(),
     stalledMs: z.number().int().min(0).max(600_000).optional(),
+    bitrateKbps: z.number().int().min(0).max(100_000).optional(),
     errorCategory: z.enum(['network', 'media', 'auth', 'manifest', 'ssrf', 'unknown']).optional()
   })
   .strict();

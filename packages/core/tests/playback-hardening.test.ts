@@ -171,8 +171,8 @@ describe('@ocme/player-core v0.3.0 playback hardening & direct-stream mode', () 
     vi.restoreAllMocks();
   });
 
-  it('exports OCME_PLAYER_VERSION 0.3.1', () => {
-    expect(OCME_PLAYER_VERSION).toBe('0.3.1');
+  it('exports OCME_PLAYER_VERSION 0.3.2', () => {
+    expect(OCME_PLAYER_VERSION).toBe('0.3.2');
   });
 
   it('treats AbortError as benign in controller.play() and engine tryAutoplay(), and only flags NotAllowedError as autoplayBlocked', async () => {
