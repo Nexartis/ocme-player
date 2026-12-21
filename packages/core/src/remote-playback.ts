@@ -100,37 +100,37 @@ export interface RemotePlaybackCallbacks {
 }
 
 export class OcmeRemotePlaybackManager {
-  private media: WebKitVideoElement | null = null;
-  private callbacks: RemotePlaybackCallbacks;
-  private allowLocalDev: boolean;
-  private receiverAppId?: string;
-  private watchId: number | null = null;
-  private cafInitialized = false;
-  private remoteSupportedAvail = false;
-  private cafDeviceAvail = false;
-  private disposed = false;
-  private cafPlayer: { isConnected: boolean; isPaused: boolean; currentTime: number } | null = null;
-  private cafCtrl: { playOrPause: () => void; seek: () => void } | null = null;
+  #media: WebKitVideoElement | null = null;
+  #callbacks: RemotePlaybackCallbacks;
+  #allowLocalDev: boolean;
+  #receiverAppId?: string;
+  #watchId: number | null = null;
+  #cafInitialized = false;
+  #remoteSupportedAvail = false;
+  #cafDeviceAvail = false;
+  #disposed = false;
+  #cafPlayer: { isConnected: boolean; isPaused: boolean; currentTime: number } | null = null;
+  #cafCtrl: { playOrPause: () => void; seek: () => void } | null = null;
 
-  private snapshot: RemotePlaybackSnapshot = {
+  #snapshot: RemotePlaybackSnapshot = {
     airplayAvailable: false,
     remoteAvailable: false,
     castState: 'unavailable',
     remoteTargetKind: 'none'
   };
 
-  private airplayAvailHandler = (ev: Event) => {
+  #airplayAvailHandler = (ev: Event) => {
     const avail = (ev as Event & { availability?: string }).availability === 'available';
-    this.update({ airplayAvailable: avail });
+    this.#update({ airplayAvailable: avail });
   };
 
-  private airplayWirelessHandler = () => {
-    const wireless = Boolean(this.media?.webkitCurrentPlaybackTargetIsWireless);
-    this.callbacks.onAirPlayWirelessChange(wireless);
-    this.update({
+  #airplayWirelessHandler = () => {
+    const wireless = Boolean(this.#media?.webkitCurrentPlaybackTargetIsWireless);
+    this.#callbacks.onAirPlayWirelessChange(wireless);
+    this.#update({
       castState: wireless
         ? 'connected'
-        : this.snapshot.airplayAvailable || this.snapshot.remoteAvailable
+        : this.#snapshot.airplayAvailable || this.#snapshot.remoteAvailable
           ? 'available'
           : 'unavailable',
       remoteTargetKind: wireless ? 'airplay' : 'none',
@@ -138,21 +138,21 @@ export class OcmeRemotePlaybackManager {
     });
   };
 
-  private remoteConnectingHandler = () => {
-    this.update({ castState: 'connecting', remoteTargetKind: 'remote-playback' });
+  #remoteConnectingHandler = () => {
+    this.#update({ castState: 'connecting', remoteTargetKind: 'remote-playback' });
   };
 
-  private remoteConnectHandler = () => {
-    this.update({
+  #remoteConnectHandler = () => {
+    this.#update({
       castState: 'connected',
       remoteTargetKind: 'remote-playback',
       remoteDeviceName: 'TV'
     });
   };
 
-  private remoteDisconnectHandler = () => {
-    this.update({
-      castState: this.snapshot.remoteAvailable ? 'available' : 'unavailable',
+  #remoteDisconnectHandler = () => {
+    this.#update({
+      castState: this.#snapshot.remoteAvailable ? 'available' : 'unavailable',
       remoteTargetKind: 'none',
       remoteDeviceName: undefined
     });
@@ -162,25 +162,25 @@ export class OcmeRemotePlaybackManager {
     callbacks: RemotePlaybackCallbacks,
     options: { allowLocalDev?: boolean; castReceiverAppId?: string } = {}
   ) {
-    this.callbacks = callbacks;
-    this.allowLocalDev = Boolean(options.allowLocalDev);
-    this.receiverAppId = options.castReceiverAppId;
+    this.#callbacks = callbacks;
+    this.#allowLocalDev = Boolean(options.allowLocalDev);
+    this.#receiverAppId = options.castReceiverAppId;
   }
 
   setReceiverAppId(appId?: string): void {
-    this.receiverAppId = appId;
+    this.#receiverAppId = appId;
   }
 
   getSnapshot(): RemotePlaybackSnapshot {
-    return this.snapshot;
+    return this.#snapshot;
   }
 
   bindMedia(media: HTMLMediaElement): void {
-    this.cleanupMedia();
-    if (this.disposed) return;
+    this.#cleanupMedia();
+    if (this.#disposed) return;
 
     const el = media as WebKitVideoElement;
-    this.media = el;
+    this.#media = el;
     el.removeAttribute('disableremoteplayback');
     if ('disableRemotePlayback' in el) el.disableRemotePlayback = false;
     el.setAttribute('x-webkit-airplay', 'allow');
@@ -191,33 +191,33 @@ export class OcmeRemotePlaybackManager {
         typeof el.webkitShowPlaybackTargetPicker === 'function');
 
     if (hasAirPlayApi) {
-      el.addEventListener('webkitplaybacktargetavailabilitychanged', this.airplayAvailHandler);
+      el.addEventListener('webkitplaybacktargetavailabilitychanged', this.#airplayAvailHandler);
       el.addEventListener(
         'webkitcurrentplaybacktargetiswirelesschanged',
-        this.airplayWirelessHandler
+        this.#airplayWirelessHandler
       );
       if (typeof el.webkitShowPlaybackTargetPicker === 'function') {
-        this.update({ airplayAvailable: true });
+        this.#update({ airplayAvailable: true });
       }
     }
 
     if (!hasAirPlayApi && el.remote) {
-      el.remote.addEventListener('connecting', this.remoteConnectingHandler);
-      el.remote.addEventListener('connect', this.remoteConnectHandler);
-      el.remote.addEventListener('disconnect', this.remoteDisconnectHandler);
+      el.remote.addEventListener('connecting', this.#remoteConnectingHandler);
+      el.remote.addEventListener('connect', this.#remoteConnectHandler);
+      el.remote.addEventListener('disconnect', this.#remoteDisconnectHandler);
       try {
         void el.remote
           .watchAvailability((avail) => {
-            if (this.disposed) return;
-            this.remoteSupportedAvail = Boolean(avail);
-            this.syncRemoteAvail();
+            if (this.#disposed) return;
+            this.#remoteSupportedAvail = Boolean(avail);
+            this.#syncRemoteAvail();
           })
           .then((id) => {
-            if (this.disposed) {
+            if (this.#disposed) {
               void el.remote?.cancelWatchAvailability(id).catch(() => {});
               return;
             }
-            this.watchId = id;
+            this.#watchId = id;
           })
           .catch(() => {
             // Browser disables RemotePlayback under strict privacy settings or policy
@@ -227,31 +227,31 @@ export class OcmeRemotePlaybackManager {
       }
     }
 
-    this.initPassiveCaf();
+    this.#initPassiveCaf();
   }
 
-  private syncRemoteAvail(): void {
-    const anyAvail = this.remoteSupportedAvail || this.cafDeviceAvail;
-    const isConnected = this.snapshot.castState === 'connected' || this.snapshot.castState === 'connecting';
-    this.update({
+  #syncRemoteAvail(): void {
+    const anyAvail = this.#remoteSupportedAvail || this.#cafDeviceAvail;
+    const isConnected = this.#snapshot.castState === 'connected' || this.#snapshot.castState === 'connecting';
+    this.#update({
       remoteAvailable: anyAvail,
-      castState: isConnected ? this.snapshot.castState : anyAvail ? 'available' : 'unavailable'
+      castState: isConnected ? this.#snapshot.castState : anyAvail ? 'available' : 'unavailable'
     });
   }
 
-  private initPassiveCaf(): void {
-    if (this.cafInitialized || typeof window === 'undefined') return;
+  #initPassiveCaf(): void {
+    if (this.#cafInitialized || typeof window === 'undefined') return;
     const win = window as CafWindow;
     const tryWire = () => {
-      if (this.disposed || this.cafInitialized) return;
+      if (this.#disposed || this.#cafInitialized) return;
       const fw = win.cast?.framework;
       const cc = win.chrome?.cast;
       if (!fw?.CastContext || !cc?.media) return;
-      this.cafInitialized = true;
+      this.#cafInitialized = true;
       try {
         const ctx = fw.CastContext.getInstance();
         ctx.setOptions({
-          receiverApplicationId: this.receiverAppId || cc.media.DEFAULT_MEDIA_RECEIVER_APP_ID || 'CC1AD845',
+          receiverApplicationId: this.#receiverAppId || cc.media.DEFAULT_MEDIA_RECEIVER_APP_ID || 'CC1AD845',
           autoJoinPolicy: cc.AutoJoinPolicy?.ORIGIN_SCOPED || 'origin_scoped'
         });
 
@@ -259,37 +259,37 @@ export class OcmeRemotePlaybackManager {
           const s = raw || ctx.getCastState();
           if (s === 'CONNECTED') {
             const devName = ctx.getCurrentSession()?.getCastDevice?.()?.friendlyName;
-            this.cafDeviceAvail = true;
-            this.update({
+            this.#cafDeviceAvail = true;
+            this.#update({
               remoteAvailable: true,
               castState: 'connected',
               remoteTargetKind: 'chromecast',
               remoteDeviceName: devName || 'Chromecast'
             });
           } else if (s === 'CONNECTING') {
-            this.cafDeviceAvail = true;
-            this.update({
+            this.#cafDeviceAvail = true;
+            this.#update({
               remoteAvailable: true,
               castState: 'connecting',
               remoteTargetKind: 'chromecast'
             });
           } else if (s === 'NOT_CONNECTED') {
-            this.cafDeviceAvail = true;
-            this.update({
+            this.#cafDeviceAvail = true;
+            this.#update({
               remoteAvailable: true,
               castState: 'available',
               remoteTargetKind: 'none',
               remoteDeviceName: undefined
             });
           } else {
-            this.cafDeviceAvail = false;
-            if (this.snapshot.remoteTargetKind === 'chromecast') {
-              this.update({
+            this.#cafDeviceAvail = false;
+            if (this.#snapshot.remoteTargetKind === 'chromecast') {
+              this.#update({
                 remoteTargetKind: 'none',
                 remoteDeviceName: undefined
               });
             }
-            this.syncRemoteAvail();
+            this.#syncRemoteAvail();
           }
         };
 
@@ -299,26 +299,26 @@ export class OcmeRemotePlaybackManager {
 
         const rp = new fw.RemotePlayer();
         const rpc = new fw.RemotePlayerController(rp);
-        this.cafPlayer = rp;
-        this.cafCtrl = rpc;
+        this.#cafPlayer = rp;
+        this.#cafCtrl = rpc;
         const rpEv = fw.RemotePlayerEventType;
         if (rpEv) {
           rpc.addEventListener(rpEv.IS_CONNECTED_CHANGED, () => {
-            this.callbacks.onCafRemoteControl?.({
+            this.#callbacks.onCafRemoteControl?.({
               connected: rp.isConnected,
               isPaused: rp.isPaused,
               currentTimeSec: rp.currentTime,
-              deviceName: this.snapshot.remoteDeviceName
+              deviceName: this.#snapshot.remoteDeviceName
             });
           });
           rpc.addEventListener(rpEv.IS_PAUSED_CHANGED, () => {
             if (rp.isConnected) {
-              this.callbacks.onCafRemoteControl?.({ connected: true, isPaused: rp.isPaused });
+              this.#callbacks.onCafRemoteControl?.({ connected: true, isPaused: rp.isPaused });
             }
           });
           rpc.addEventListener(rpEv.CURRENT_TIME_CHANGED, () => {
             if (rp.isConnected) {
-              this.callbacks.onCafRemoteControl?.({
+              this.#callbacks.onCafRemoteControl?.({
                 connected: true,
                 currentTimeSec: rp.currentTime
               });
@@ -347,7 +347,7 @@ export class OcmeRemotePlaybackManager {
 
   promptAirPlay(): void {
     try {
-      this.media?.webkitShowPlaybackTargetPicker?.();
+      this.#media?.webkitShowPlaybackTargetPicker?.();
     } catch {
       // ignore user-cancelled picker
     }
@@ -358,13 +358,13 @@ export class OcmeRemotePlaybackManager {
     const fw = win?.cast?.framework;
     const cc = win?.chrome?.cast;
 
-    if (this.cafInitialized && fw?.CastContext && cc?.media && this.cafDeviceAvail) {
+    if (this.#cafInitialized && fw?.CastContext && cc?.media && this.#cafDeviceAvail) {
       try {
         const ctx = fw.CastContext.getInstance();
         await ctx.requestSession();
         const session = ctx.getCurrentSession();
         if (session && desc) {
-          const safeUrl = normalizeHttpsUrl(desc.url, { allowLocalDev: this.allowLocalDev });
+          const safeUrl = normalizeHttpsUrl(desc.url, { allowLocalDev: this.#allowLocalDev });
           if (safeUrl) {
             const mime =
               desc.type === 'hls'
@@ -382,7 +382,7 @@ export class OcmeRemotePlaybackManager {
             md.title = desc.title;
             md.subtitle = desc.subtitle || 'OCME Broadcast Network';
             const safeArt = desc.artworkUrl
-              ? normalizeHttpsUrl(desc.artworkUrl, { allowLocalDev: this.allowLocalDev })
+              ? normalizeHttpsUrl(desc.artworkUrl, { allowLocalDev: this.#allowLocalDev })
               : null;
             if (safeArt && cc.Image) md.images = [new cc.Image(safeArt)];
             mediaInfo.metadata = md;
@@ -390,7 +390,7 @@ export class OcmeRemotePlaybackManager {
             req.autoplay = true;
             req.currentTime = desc.isLive ? 0 : Math.max(0, desc.currentTimeSec);
             await session.loadMedia(req);
-            this.media?.pause();
+            this.#media?.pause();
           }
         }
         return;
@@ -399,9 +399,9 @@ export class OcmeRemotePlaybackManager {
       }
     }
 
-    if (this.media?.remote) {
+    if (this.#media?.remote) {
       try {
-        await this.media.remote.prompt();
+        await this.#media.remote.prompt();
       } catch {
         // NotAllowedError / AbortError / NotFoundError are expected on dismiss
       }
@@ -409,59 +409,59 @@ export class OcmeRemotePlaybackManager {
   }
 
   isCafConnected(): boolean {
-    return Boolean(this.cafPlayer?.isConnected);
+    return Boolean(this.#cafPlayer?.isConnected);
   }
 
   toggleCafPlayPause(): void {
-    if (this.cafPlayer?.isConnected) {
-      this.cafCtrl?.playOrPause();
+    if (this.#cafPlayer?.isConnected) {
+      this.#cafCtrl?.playOrPause();
     }
   }
 
   seekCaf(sec: number): void {
-    if (this.cafPlayer?.isConnected && this.cafCtrl) {
-      this.cafPlayer.currentTime = sec;
-      this.cafCtrl.seek();
+    if (this.#cafPlayer?.isConnected && this.#cafCtrl) {
+      this.#cafPlayer.currentTime = sec;
+      this.#cafCtrl.seek();
     }
   }
 
-  private update(patch: Partial<RemotePlaybackSnapshot>): void {
-    const next = { ...this.snapshot, ...patch };
+  #update(patch: Partial<RemotePlaybackSnapshot>): void {
+    const next = { ...this.#snapshot, ...patch };
     if (
-      next.airplayAvailable === this.snapshot.airplayAvailable &&
-      next.remoteAvailable === this.snapshot.remoteAvailable &&
-      next.castState === this.snapshot.castState &&
-      next.remoteTargetKind === this.snapshot.remoteTargetKind &&
-      next.remoteDeviceName === this.snapshot.remoteDeviceName
+      next.airplayAvailable === this.#snapshot.airplayAvailable &&
+      next.remoteAvailable === this.#snapshot.remoteAvailable &&
+      next.castState === this.#snapshot.castState &&
+      next.remoteTargetKind === this.#snapshot.remoteTargetKind &&
+      next.remoteDeviceName === this.#snapshot.remoteDeviceName
     ) {
       return;
     }
-    this.snapshot = next;
-    this.callbacks.onStateChange(next);
+    this.#snapshot = next;
+    this.#callbacks.onStateChange(next);
   }
 
-  private cleanupMedia(): void {
-    const el = this.media;
+  #cleanupMedia(): void {
+    const el = this.#media;
     if (!el) return;
-    el.removeEventListener('webkitplaybacktargetavailabilitychanged', this.airplayAvailHandler);
+    el.removeEventListener('webkitplaybacktargetavailabilitychanged', this.#airplayAvailHandler);
     el.removeEventListener(
       'webkitcurrentplaybacktargetiswirelesschanged',
-      this.airplayWirelessHandler
+      this.#airplayWirelessHandler
     );
     if (el.remote) {
-      el.remote.removeEventListener('connecting', this.remoteConnectingHandler);
-      el.remote.removeEventListener('connect', this.remoteConnectHandler);
-      el.remote.removeEventListener('disconnect', this.remoteDisconnectHandler);
-      if (this.watchId !== null) {
-        void el.remote.cancelWatchAvailability(this.watchId).catch(() => {});
+      el.remote.removeEventListener('connecting', this.#remoteConnectingHandler);
+      el.remote.removeEventListener('connect', this.#remoteConnectHandler);
+      el.remote.removeEventListener('disconnect', this.#remoteDisconnectHandler);
+      if (this.#watchId !== null) {
+        void el.remote.cancelWatchAvailability(this.#watchId).catch(() => {});
       }
     }
-    this.watchId = null;
-    this.media = null;
+    this.#watchId = null;
+    this.#media = null;
   }
 
   dispose(): void {
-    this.disposed = true;
-    this.cleanupMedia();
+    this.#disposed = true;
+    this.#cleanupMedia();
   }
 }

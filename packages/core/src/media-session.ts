@@ -53,47 +53,47 @@ export function buildMediaSessionArtwork(
 }
 
 class GlobalMediaCoordinator {
-  private active: AudioLockParticipant | null = null;
-  private participants = new Map<string, AudioLockParticipant>();
-  private lastPosSyncMs = 0;
+  #active: AudioLockParticipant | null = null;
+  #participants = new Map<string, AudioLockParticipant>();
+  #lastPosSyncMs = 0;
 
   register(p: AudioLockParticipant): void {
-    this.participants.set(p.id, p);
+    this.#participants.set(p.id, p);
   }
 
   unregister(id: string): void {
-    this.participants.delete(id);
-    if (this.active?.id === id) {
-      this.active = null;
-      this.clearMediaSession();
+    this.#participants.delete(id);
+    if (this.#active?.id === id) {
+      this.#active = null;
+      this.#clearMediaSession();
     }
   }
 
   claimActive(id: string): void {
-    const next = this.participants.get(id);
+    const next = this.#participants.get(id);
     if (!next) return;
-    if (this.active && this.active.id !== id) {
-      this.active.pauseFromCoordinator();
+    if (this.#active && this.#active.id !== id) {
+      this.#active.pauseFromCoordinator();
     }
-    this.active = next;
-    this.syncMediaSession(next, true);
+    this.#active = next;
+    this.#syncMediaSession(next, true);
   }
 
   updateMetadata(id: string): void {
-    if (this.active?.id === id) {
-      this.syncMediaSession(this.active, true);
+    if (this.#active?.id === id) {
+      this.#syncMediaSession(this.#active, true);
     }
   }
 
   updatePosition(id: string, force = false): void {
-    if (this.active?.id !== id) return;
+    if (this.#active?.id !== id) return;
     const now = Date.now();
-    if (!force && now - this.lastPosSyncMs < 2000) return;
-    this.lastPosSyncMs = now;
-    this.syncPositionState(this.active.getMediaSessionPayload());
+    if (!force && now - this.#lastPosSyncMs < 2000) return;
+    this.#lastPosSyncMs = now;
+    this.#syncPositionState(this.#active.getMediaSessionPayload());
   }
 
-  private syncPositionState(meta: MediaSessionPayload): void {
+  #syncPositionState(meta: MediaSessionPayload): void {
     const nav = typeof navigator !== 'undefined' ? navigator : undefined;
     if (!nav || !('mediaSession' in nav)) return;
     const ms = nav.mediaSession as MediaSession & {
@@ -121,7 +121,7 @@ class GlobalMediaCoordinator {
     }
   }
 
-  private syncMediaSession(p: AudioLockParticipant, forcePosition: boolean): void {
+  #syncMediaSession(p: AudioLockParticipant, forcePosition: boolean): void {
     const nav = typeof navigator !== 'undefined' ? navigator : undefined;
     if (!nav || !('mediaSession' in nav)) return;
     const ms = nav.mediaSession;
@@ -166,12 +166,12 @@ class GlobalMediaCoordinator {
       // Some browsers reject specific MediaSession handlers
     }
     if (forcePosition) {
-      this.lastPosSyncMs = Date.now();
-      this.syncPositionState(meta);
+      this.#lastPosSyncMs = Date.now();
+      this.#syncPositionState(meta);
     }
   }
 
-  private clearMediaSession(): void {
+  #clearMediaSession(): void {
     const nav = typeof navigator !== 'undefined' ? navigator : undefined;
     if (!nav || !('mediaSession' in nav)) return;
     const ms = nav.mediaSession;
@@ -201,33 +201,33 @@ class GlobalMediaCoordinator {
 }
 
 export class WakeLockManager {
-  private sentinel: { release: () => Promise<void> } | null = null;
-  private requesting = false;
+  #sentinel: { release: () => Promise<void> } | null = null;
+  #requesting = false;
 
   async sync(shouldHold: boolean): Promise<void> {
     if (!shouldHold) {
       await this.release();
       return;
     }
-    if (this.sentinel || this.requesting) return;
+    if (this.#sentinel || this.#requesting) return;
     const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & {
       wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
     }) : undefined;
     if (!nav?.wakeLock) return;
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-    this.requesting = true;
+    this.#requesting = true;
     try {
-      this.sentinel = await nav.wakeLock.request('screen');
+      this.#sentinel = await nav.wakeLock.request('screen');
     } catch {
       // Ignore battery-saver or unsupported denials
     } finally {
-      this.requesting = false;
+      this.#requesting = false;
     }
   }
 
   async release(): Promise<void> {
-    const s = this.sentinel;
-    this.sentinel = null;
+    const s = this.#sentinel;
+    this.#sentinel = null;
     if (s) {
       try {
         await s.release();

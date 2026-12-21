@@ -76,7 +76,8 @@ export class OcmePlayerElement extends BaseHTMLElement {
       'worker-path',
       'allow-local-dev',
       'shortcuts',
-      'poster'
+      'poster',
+      'ad-telemetry-url'
     ];
   }
 
@@ -109,6 +110,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
   private miniDismissed = false;
   private sentinelHidden = false;
   private ambientControlsMode: AmbientControlsMode = 'pill';
+  private adTelemetryUrlValue: string | null = null;
   private miniDismissBtn!: HTMLButtonElement;
   private miniRestoreBtn!: HTMLButtonElement;
   private lastFocusedBeforeModal: HTMLElement | null = null;
@@ -210,6 +212,11 @@ export class OcmePlayerElement extends BaseHTMLElement {
       this.syncAmbientControlsClass();
       return;
     }
+    if (name === 'ad-telemetry-url') {
+      this.adTelemetryUrlValue = newVal;
+      this.controller?.setAdTelemetryEndpoint(newVal);
+      return;
+    }
     if (!this.controller) return;
     if (name === 'mode' && newVal) {
       this.controller.setMode(newVal as PlayerSurfaceMode);
@@ -268,6 +275,26 @@ export class OcmePlayerElement extends BaseHTMLElement {
       this.setAttribute('ambient-controls', next);
     }
     this.syncAmbientControlsClass();
+  }
+  get adTelemetryUrl(): string | null {
+    if (this.controller) return this.controller.getAdTelemetryEndpoint();
+    const raw = this.adTelemetryUrlValue ?? this.getAttribute('ad-telemetry-url');
+    if (!raw) return null;
+    const allowLocalDev =
+      this.hasAttribute('allow-local-dev') && this.getAttribute('allow-local-dev') !== 'false';
+    return normalizeHttpsUrl(raw, { allowLocalDev });
+  }
+  set adTelemetryUrl(val: string | null) {
+    const next = typeof val === 'string' && val.trim() ? val.trim() : null;
+    this.adTelemetryUrlValue = next;
+    if (next) {
+      if (this.getAttribute('ad-telemetry-url') !== next) {
+        this.setAttribute('ad-telemetry-url', next);
+      }
+    } else if (this.getAttribute('ad-telemetry-url') !== null) {
+      this.removeAttribute('ad-telemetry-url');
+    }
+    this.controller?.setAdTelemetryEndpoint(next);
   }
   set collapsed(val: boolean | string) {
     const next =
@@ -424,6 +451,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
       this.syncAmbientControlsClass();
       const workerPath = this.getAttribute('worker-path') || undefined;
       const allowLocalDev = this.hasAttribute('allow-local-dev') && this.getAttribute('allow-local-dev') !== 'false';
+      const adTelemetryEndpoint = this.adTelemetryUrlValue ?? this.getAttribute('ad-telemetry-url');
 
       this.controller = new OcmePlayerController({
         mode,
@@ -431,7 +459,17 @@ export class OcmePlayerElement extends BaseHTMLElement {
         locale,
         skinId,
         workerPath,
-        allowLocalDev
+        allowLocalDev,
+        adTelemetryEndpoint,
+        onSponsorCueChange: (activeCue, cues) => {
+          this.dispatchEvent(
+            new CustomEvent('ocme:sponsor-cue', {
+              detail: { activeCue, cues },
+              bubbles: true,
+              composed: true
+            })
+          );
+        }
       });
       if (this.getAttribute('shortcuts') === 'off') {
         this.controller.setShortcutsEnabled(false);
