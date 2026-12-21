@@ -8,6 +8,14 @@ export function isAbortError(err: unknown): boolean {
   return Boolean(err && typeof err === 'object' && (err as { name?: string }).name === 'AbortError');
 }
 
+let hlsModulePromise: Promise<{ default: typeof HlsType }> | null = null;
+function importHlsModule(): Promise<{ default: typeof HlsType }> {
+  return (hlsModulePromise ??= import('hls.js').catch((err) => {
+    hlsModulePromise = null;
+    throw err;
+  }));
+}
+
 export interface MediaEngineCallbacks {
   onPlaying(): void;
   onPaused?(): void;
@@ -240,7 +248,7 @@ export class OcmeMediaEngine {
     }
 
     try {
-      const mod = await import('hls.js');
+      const mod = await importHlsModule();
       if (this.#disposed || gen !== this.#loadGeneration) return;
       const Hls = mod.default;
       this.#hlsCtor = Hls;
@@ -343,7 +351,7 @@ export class OcmeMediaEngine {
         this.#emitStats();
       });
 
-      if (Hls.Events.LEVEL_UPDATED) {
+      if (Hls.Events?.LEVEL_UPDATED) {
         hls.on(Hls.Events.LEVEL_UPDATED, (_ev, data) => {
           if (isStale()) return;
           this.#callbacks.onSponsorDateRanges?.(parseSponsorDateRangeMap(data?.details?.dateRanges));

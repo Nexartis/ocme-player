@@ -8,8 +8,10 @@ import {
   parseOcmePublicTelemetryV1
 } from '@ocme/player-schemas/telemetry';
 
+const utf8Enc = new TextEncoder();
+
 export function postJsonBeacon(endpoint: string | null, body: string, maxLen: number): boolean {
-  if (!endpoint || typeof fetch !== 'function' || body.length > maxLen) return false;
+  if (!endpoint || typeof fetch !== 'function' || utf8Enc.encode(body).byteLength > maxLen) return false;
   try {
     void fetch(endpoint, {
       method: 'POST',

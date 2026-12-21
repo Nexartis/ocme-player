@@ -49,7 +49,7 @@ export interface WebMcpControllerBridge {
 }
 
 export class WebMcpManager {
-  private registeredNames: string[] = [];
+  #registeredNames: string[] = [];
 
   sync(mode: WebMcpMode, bridge: WebMcpControllerBridge): void {
     this.unregisterAll();
@@ -62,7 +62,7 @@ export class WebMcpManager {
 
     const register = (tool: ModelContextTool) => {
       mc.registerTool!(tool);
-      this.registeredNames.push(tool.name);
+      this.#registeredNames.push(tool.name);
     };
 
     register({
@@ -148,13 +148,13 @@ export class WebMcpManager {
 
   unregisterAll(): void {
     if (typeof navigator === 'undefined') {
-      this.registeredNames = [];
+      this.#registeredNames = [];
       return;
     }
     const nav = navigator as unknown as NavigatorWithModelContext;
     const mc = nav.modelContext;
     if (mc && typeof mc.unregisterTool === 'function') {
-      for (const name of this.registeredNames) {
+      for (const name of this.#registeredNames) {
         try {
           mc.unregisterTool(name);
         } catch {
@@ -162,6 +162,6 @@ export class WebMcpManager {
         }
       }
     }
-    this.registeredNames = [];
+    this.#registeredNames = [];
   }
 }

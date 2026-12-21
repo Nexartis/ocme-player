@@ -5,11 +5,11 @@ import { postJsonBeacon } from './telemetry.js';
 export const SPONSOR_DATERANGE_CLASS = 'org.ocme.sponsor.cue.v1';
 
 export type SponsorAdEventType =
-  | 'ad_impression'
-  | 'ad_q25'
-  | 'ad_q50'
-  | 'ad_q75'
-  | 'ad_q100';
+  | 'impression_start'
+  | 'quartile_25'
+  | 'quartile_50'
+  | 'quartile_75'
+  | 'complete';
 
 export interface SponsorDateRangeCue {
   id: string;
@@ -20,35 +20,36 @@ export interface SponsorDateRangeCue {
   commercialClass: string;
   slotCode: string;
   channelId: string;
-  campaignId?: string;
+  adOrderId?: string;
   adCreativeId?: string;
 }
 
 export interface OcmeAdTelemetryV1 {
   contractVersion: 'sponsor-commerce/v1';
+  schemaVersion: 'ocme_ad_telemetry/v1';
   eventId: string;
   eventType: SponsorAdEventType;
   placementId: string;
-  campaignId: string;
+  adOrderId: string;
   adCreativeId: string;
-  channelId: string;
+  targetChannelId: string;
   viewerSessionHash: string;
   playheadMs: number;
   deliveryMode: 'sgai_daterange';
   writesToPlayRecords: false;
-  emittedAt: string;
+  occurredAt: string;
 }
 
 const CTRL = /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/;
 const Q: readonly [SponsorAdEventType, number][] = [
-  ['ad_impression', 0],
-  ['ad_q25', 0.25],
-  ['ad_q50', 0.5],
-  ['ad_q75', 0.75],
-  ['ad_q100', 0.95]
+  ['impression_start', 0],
+  ['quartile_25', 0.25],
+  ['quartile_50', 0.5],
+  ['quartile_75', 0.75],
+  ['complete', 0.95]
 ];
 
-const clean = (v: unknown, max = 128): string => {
+const clean = (v: unknown, max = 160): string => {
   if (typeof v !== 'string' || CTRL.test(v)) return '';
   const s = v.trim();
   return s.length <= max ? s : '';
@@ -86,6 +87,14 @@ export function parseSponsorDateRangeMap(
     const channelId = clean(a['X-OCME-CHANNEL-ID']);
     if (!id || !placementId || !commercialClass || !slotCode || !channelId || seen.has(id)) continue;
 
+    const rawOrd = a['X-OCME-AD-ORDER-ID'];
+    const adOrderId = rawOrd === undefined ? undefined : clean(rawOrd);
+    if (rawOrd !== undefined && !adOrderId) continue;
+
+    const rawCre = a['X-OCME-AD-CREATIVE-ID'];
+    const adCreativeId = rawCre === undefined ? undefined : clean(rawCre);
+    if (rawCre !== undefined && !adCreativeId) continue;
+
     const startDateMs = toMs(a['START-DATE'], e.startDate);
     if (!Number.isFinite(startDateMs)) continue;
 
@@ -118,7 +127,9 @@ export function parseSponsorDateRangeMap(
       placementId,
       commercialClass,
       slotCode,
-      channelId
+      channelId,
+      ...(adOrderId ? { adOrderId } : {}),
+      ...(adCreativeId ? { adCreativeId } : {})
     });
   }
 
@@ -162,17 +173,18 @@ export class SponsorAdTelemetryReporter {
       if (this.#emitted.has(key)) continue;
       const body = JSON.stringify({
         contractVersion: 'sponsor-commerce/v1',
+        schemaVersion: 'ocme_ad_telemetry/v1',
         eventId: `ocme_ad_${hex(12)}`,
         eventType,
         placementId: cue.placementId,
-        campaignId: cue.campaignId ?? cue.placementId,
+        adOrderId: cue.adOrderId ?? cue.placementId,
         adCreativeId: cue.adCreativeId ?? cue.id,
-        channelId: cue.channelId,
+        targetChannelId: cue.channelId,
         viewerSessionHash: this.viewerSessionHash,
         playheadMs: Math.round(off),
         deliveryMode: 'sgai_daterange',
         writesToPlayRecords: false,
-        emittedAt: new Date().toISOString()
+        occurredAt: new Date().toISOString()
       } satisfies OcmeAdTelemetryV1);
       if (postJsonBeacon(this.endpoint, body, 2048)) {
         if (this.#emitted.size >= 512) this.#emitted.delete(this.#emitted.values().next().value!);

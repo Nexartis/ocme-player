@@ -1,10 +1,10 @@
 {
   "playerLoader": "/v1/player.js",
-  "playerChunk": "/v1/assets/player-ae22e705ab.js",
+  "playerChunk": "/v1/assets/player-7265c78c38.js",
   "hlsChunk": "/v1/assets/hls-1cdeb2c8f7.js",
   "hlsWorker": "/v1/assets/hls-worker-5b9e4d73f6.js",
   "embedCss": "/v1/assets/embed-17f9d50a2e.css",
-  "embedBoot": "/v1/assets/embed-boot-28f9367042.js",
+  "embedBoot": "/v1/assets/embed-boot-9b3448b234.js",
   "studioCss": "/v1/assets/studio-6ce6b64dc3.css",
-  "studioJs": "/v1/assets/studio-b49c49754b.js"
+  "studioJs": "/v1/assets/studio-d41e7cceef.js"
 }
