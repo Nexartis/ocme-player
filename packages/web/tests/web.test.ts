@@ -88,4 +88,37 @@ describe('@ocme/player-web', () => {
     expect(classes.has('ambient-controls-pill')).toBe(true);
     expect(classes.has('ambient-controls-none')).toBe(false);
   });
+
+  it('exposes ad-telemetry-url observed attribute with HTTPS SSRF validation', () => {
+    expect(OcmePlayerElement.observedAttributes).toContain('ad-telemetry-url');
+    const attrs = new Map<string, string>();
+    const el = new OcmePlayerElement() as unknown as {
+      adTelemetryUrl: string | null;
+      getAttribute: (name: string) => string | null;
+      setAttribute: (name: string, val: string) => void;
+      removeAttribute: (name: string) => void;
+      hasAttribute: (name: string) => boolean;
+      attributeChangedCallback: (name: string, oldVal: string | null, newVal: string | null) => void;
+    };
+    el.getAttribute = (name: string) => attrs.get(name) ?? null;
+    el.setAttribute = (name: string, val: string) => {
+      attrs.set(name, val);
+    };
+    el.removeAttribute = (name: string) => {
+      attrs.delete(name);
+    };
+    el.hasAttribute = (name: string) => attrs.has(name);
+
+    expect(el.adTelemetryUrl).toBeNull();
+    el.adTelemetryUrl = 'https://ads.example.com/v1/telemetry';
+    expect(attrs.get('ad-telemetry-url')).toBe('https://ads.example.com/v1/telemetry');
+    expect(el.adTelemetryUrl).toBe('https://ads.example.com/v1/telemetry');
+
+    el.attributeChangedCallback('ad-telemetry-url', null, 'http://127.0.0.1/evil');
+    expect(el.adTelemetryUrl).toBeNull();
+
+    el.adTelemetryUrl = null;
+    expect(attrs.has('ad-telemetry-url')).toBe(false);
+    expect(el.adTelemetryUrl).toBeNull();
+  });
 });
