@@ -125,6 +125,67 @@ export const BASE_PLAYER_CSS = `
 .stage.mode-hero-ambient .poster-layer {
   transition-duration: 420ms;
 }
+.stage.mode-hero-ambient .scrim-bottom {
+  height: 26%;
+}
+.stage.mode-hero-ambient .bottom-zone {
+  align-items: flex-start;
+  pointer-events: none;
+}
+.stage.mode-hero-ambient .unmute-row {
+  display: none;
+}
+.stage.mode-hero-ambient .bottom-capsule {
+  width: fit-content;
+  max-width: max-content;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  pointer-events: auto;
+}
+.stage.mode-hero-ambient .controls-right {
+  display: none;
+}
+.stage.mode-hero-ambient .hud [data-act="mute"] {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(14, 16, 26, var(--_skin-glass-alpha, 0.84));
+  background: color-mix(in srgb, var(--_skin-panel, #0e101a) 84%, transparent);
+  backdrop-filter: blur(var(--_skin-glass-blur, 20px)) saturate(var(--_skin-glass-sat, 165%));
+  -webkit-backdrop-filter: blur(var(--_skin-glass-blur, 20px)) saturate(var(--_skin-glass-sat, 165%));
+  border: 1px solid rgba(255,255,255,0.22);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 10px 28px rgba(0,0,0,0.48);
+  color: #f8fafc;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  transition: transform 180ms var(--_ease-glass), background 160ms ease, border-color 160ms ease;
+}
+.stage.mode-hero-ambient .hud [data-act="mute"]:hover {
+  border-color: var(--_accent);
+  transform: translate3d(0, -1px, 0);
+}
+.stage.mode-hero-ambient .hud [data-act="mute"]:focus-visible {
+  outline: 2px solid var(--_accent);
+  outline-offset: 2px;
+}
+.stage.mode-hero-ambient.ambient-controls-badge-only .bottom-zone,
+.stage.mode-hero-ambient.ambient-controls-badge-only .scrim-bottom {
+  display: none;
+}
+.stage.mode-hero-ambient.ambient-controls-none .top-whisper,
+.stage.mode-hero-ambient.ambient-controls-none .bottom-zone,
+.stage.mode-hero-ambient.ambient-controls-none .scrim-top,
+.stage.mode-hero-ambient.ambient-controls-none .scrim-bottom {
+  display: none;
+}
 .stage.mode-embed {
   min-height: 180px;
 }
@@ -1267,6 +1328,11 @@ export const BASE_PLAYER_CSS = `
     min-width: 44px;
     min-height: 44px;
   }
+  .stage.mode-hero-ambient .hud [data-act="mute"] {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 12px;
+  }
   .controls-left, .controls-right {
     gap: 2px;
   }
@@ -1387,6 +1453,7 @@ export const BASE_PLAYER_CSS = `
 @media (prefers-reduced-transparency: reduce) {
   .glass,
   .tap-unmute,
+  .stage.mode-hero-ambient .hud [data-act="mute"],
   .palette-modal,
   .stage.mode-mini-dock,
   .stage.mode-audio-card,

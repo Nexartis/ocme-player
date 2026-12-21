@@ -450,4 +450,93 @@ test.describe('OCME Portable Player E2E Matrix', () => {
     expect((readyEvent.payload as { canSwitchChannel: boolean }).canSwitchChannel).toBe(true);
     expect(cspViolations).toEqual([]);
   });
+
+  test('6. hero-ambient floating mute pill, ambient-controls variants, 44x44 touch target, and cinema mode restore', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/test-harness');
+    const p1 = page.locator('#p1');
+    await expect(p1).toBeAttached();
+
+    // Switch #p1 to hero-ambient and wait for muted playback
+    await page.evaluate(() => {
+      const el = document.getElementById('p1') as HTMLElement & { play(): void };
+      el.setAttribute('mode', 'hero-ambient');
+      el.play();
+    });
+
+    await page.waitForFunction(() => {
+      const v = document.getElementById('p1')?.shadowRoot?.querySelector('video');
+      return v && !v.paused && v.currentTime >= 0.5;
+    });
+
+    // Default ambient-controls="pill": sleek pill, no full-width bar, no duplicate unmute button
+    await expect(p1.locator('.stage')).toHaveClass(/mode-hero-ambient/);
+    await expect(p1.locator('.stage')).toHaveClass(/ambient-controls-pill/);
+    await expect(p1.locator('[data-act="unmute"]')).toBeHidden();
+
+    const muteBtn = p1.locator('.hud [data-act="mute"]');
+    const capsule = p1.locator('.bottom-capsule');
+    const whisperPill = p1.locator('.whisper-pill');
+    await expect(muteBtn).toBeVisible();
+    await expect(muteBtn.locator('.ambient-mute-label')).toHaveText('Unmute');
+
+    const assertAmbientGeometry = async () => {
+      const capsuleBox = await capsule.boundingBox();
+      const muteBox = await muteBtn.boundingBox();
+      const whisperBox = await whisperPill.boundingBox();
+      expect(capsuleBox).not.toBeNull();
+      expect(muteBox).not.toBeNull();
+      expect(whisperBox).not.toBeNull();
+      expect(capsuleBox!.width).toBeLessThan(220);
+      expect(muteBox!.width).toBeGreaterThanOrEqual(44);
+      expect(muteBox!.height).toBeGreaterThanOrEqual(44);
+      // Zero overlap between top whisper pill and bottom floating mute pill
+      expect(muteBox!.y).toBeGreaterThanOrEqual(whisperBox!.y + whisperBox!.height);
+    };
+
+    // Assert geometry at 1280px desktop
+    await assertAmbientGeometry();
+
+    // Toggle mute cleanly via the floating pill
+    await muteBtn.click();
+    await expect(p1.locator('video')).toHaveJSProperty('muted', false);
+    await expect(muteBtn.locator('.ambient-mute-label')).toHaveText('Mute');
+    await muteBtn.click();
+    await expect(p1.locator('video')).toHaveJSProperty('muted', true);
+    await expect(muteBtn.locator('.ambient-mute-label')).toHaveText('Unmute');
+
+    // Assert geometry at 375px mobile (WCAG 44x44 touch target preserved)
+    await page.setViewportSize({ width: 375, height: 812 });
+    await assertAmbientGeometry();
+
+    // ambient-controls="badge-only": whisper pill visible, bottom zone hidden
+    await page.evaluate(() => {
+      document.getElementById('p1')?.setAttribute('ambient-controls', 'badge-only');
+    });
+    await expect(p1.locator('.stage')).toHaveClass(/ambient-controls-badge-only/);
+    await expect(whisperPill).toBeVisible();
+    await expect(p1.locator('.bottom-zone')).toBeHidden();
+
+    // ambient-controls="none": both top whisper and bottom zone hidden
+    await page.evaluate(() => {
+      document.getElementById('p1')?.setAttribute('ambient-controls', 'none');
+    });
+    await expect(p1.locator('.stage')).toHaveClass(/ambient-controls-none/);
+    await expect(p1.locator('.top-whisper')).toBeHidden();
+    await expect(p1.locator('.bottom-zone')).toBeHidden();
+
+    // Switching hero-ambient -> cinema restores full cinema HUD
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.evaluate(() => {
+      const el = document.getElementById('p1')!;
+      el.setAttribute('mode', 'cinema');
+    });
+    await expect(p1.locator('.stage')).toHaveClass(/mode-cinema/);
+    await expect(p1.locator('.hud [data-act="play"]')).toBeVisible();
+    await expect(p1.locator('.hud [data-act="mute"]')).toBeVisible();
+    await expect(p1.locator('.hud [data-act="mute"] .ambient-mute-label')).toHaveCount(0);
+    await expect(p1.locator('.hud [data-act="fullscreen"]')).toBeVisible();
+  });
 });

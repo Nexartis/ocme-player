@@ -54,10 +54,17 @@ function fmtSec(sec: number): string {
   return `${m}:${String(r).padStart(2, '0')}`;
 }
 
+export type AmbientControlsMode = 'pill' | 'badge-only' | 'none';
+
+function normalizeAmbientControls(val: string | null | undefined): AmbientControlsMode {
+  return val === 'badge-only' || val === 'none' ? val : 'pill';
+}
+
 export class OcmePlayerElement extends BaseHTMLElement {
   static get observedAttributes(): string[] {
     return [
       'mode',
+      'ambient-controls',
       'collapsed',
       'dismissable',
       'dismissed',
@@ -101,6 +108,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
   private miniDismissable = false;
   private miniDismissed = false;
   private sentinelHidden = false;
+  private ambientControlsMode: AmbientControlsMode = 'pill';
   private miniDismissBtn!: HTMLButtonElement;
   private miniRestoreBtn!: HTMLButtonElement;
   private lastFocusedBeforeModal: HTMLElement | null = null;
@@ -197,6 +205,11 @@ export class OcmePlayerElement extends BaseHTMLElement {
   }
 
   attributeChangedCallback(name: string, _oldVal: string | null, newVal: string | null): void {
+    if (name === 'ambient-controls') {
+      this.ambientControlsMode = normalizeAmbientControls(newVal);
+      this.syncAmbientControlsClass();
+      return;
+    }
     if (!this.controller) return;
     if (name === 'mode' && newVal) {
       this.controller.setMode(newVal as PlayerSurfaceMode);
@@ -244,6 +257,17 @@ export class OcmePlayerElement extends BaseHTMLElement {
   set mode(val: PlayerSurfaceMode) {
     this.ensureController();
     this.controller!.setMode(val);
+  }
+  get ambientControls(): AmbientControlsMode {
+    return this.ambientControlsMode;
+  }
+  set ambientControls(val: AmbientControlsMode) {
+    const next = normalizeAmbientControls(val);
+    this.ambientControlsMode = next;
+    if (this.getAttribute('ambient-controls') !== next) {
+      this.setAttribute('ambient-controls', next);
+    }
+    this.syncAmbientControlsClass();
   }
   set collapsed(val: boolean | string) {
     const next =
@@ -334,6 +358,14 @@ export class OcmePlayerElement extends BaseHTMLElement {
     this.sentinelObserver.observe(target);
   }
 
+  private syncAmbientControlsClass(): void {
+    if (!this.stageEl) return;
+    const mode = this.ambientControlsMode;
+    this.stageEl.classList.toggle('ambient-controls-pill', mode === 'pill');
+    this.stageEl.classList.toggle('ambient-controls-badge-only', mode === 'badge-only');
+    this.stageEl.classList.toggle('ambient-controls-none', mode === 'none');
+  }
+
   private syncMiniDismissUi(): void {
     const mode =
       this.controller?.getState().mode ??
@@ -388,6 +420,8 @@ export class OcmePlayerElement extends BaseHTMLElement {
       const dismissedAttr = this.getAttribute('dismissed');
       this.miniDismissed =
         dismissedAttr !== null && dismissedAttr !== 'false' && dismissedAttr !== '0';
+      this.ambientControlsMode = normalizeAmbientControls(this.getAttribute('ambient-controls'));
+      this.syncAmbientControlsClass();
       const workerPath = this.getAttribute('worker-path') || undefined;
       const allowLocalDev = this.hasAttribute('allow-local-dev') && this.getAttribute('allow-local-dev') !== 'false';
 
@@ -630,6 +664,8 @@ export class OcmePlayerElement extends BaseHTMLElement {
     this.miniRestoreBtn = root.querySelector('[data-act="restore-mini"]')!;
 
     this.bindUiEvents(root);
+    this.ambientControlsMode = normalizeAmbientControls(this.getAttribute('ambient-controls'));
+    this.syncAmbientControlsClass();
     this.syncMiniDismissUi();
   }
 
@@ -1324,6 +1360,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
     // Surface mode + aspect + choreography classes (classList.toggle preserves .cursor-hidden)
     const modes: PlayerSurfaceMode[] = ['cinema', 'hero-ambient', 'embed', 'mini-dock', 'audio-card'];
     for (const m of modes) this.stageEl.classList.toggle(`mode-${m}`, s.mode === m);
+    this.syncAmbientControlsClass();
     this.stageEl.classList.toggle('aspect-cover', s.aspectMode === 'cover');
     this.stageEl.classList.toggle('hud-visible', this.hudVisible);
     this.stageEl.classList.toggle('is-playing', s.isPlaying);
@@ -1405,8 +1442,9 @@ export class OcmePlayerElement extends BaseHTMLElement {
       }
     }
 
-    // Tap-to-unmute (explicit single-tap button, clear of captions & top bar; cached to preserve clicks/transitions)
-    this.tapUnmuteBtn.hidden = !s.muted || (!s.isPlaying && !s.autoplayBlocked);
+    // Tap-to-unmute (explicit single-tap button, clear of captions & top bar; suppressed in hero-ambient so there are never two competing mute controls)
+    this.tapUnmuteBtn.hidden =
+      s.mode === 'hero-ambient' || !s.muted || (!s.isPlaying && !s.autoplayBlocked);
     const unmuteKey = labels.tapToUnmute;
     if (unmuteKey !== this.lastUnmuteKey) {
       this.lastUnmuteKey = unmuteKey;
@@ -1432,20 +1470,25 @@ export class OcmePlayerElement extends BaseHTMLElement {
       }
     }
 
-    const muteKey = `${s.muted}:${s.locale}`;
+    const muteKey = `${s.muted}:${s.locale}:${s.mode}`;
     if (muteKey !== this.lastMuteKey) {
       this.lastMuteKey = muteKey;
-      this.muteBtn.innerHTML = s.muted ? ICONS.muted : ICONS.volume;
-      this.muteBtn.setAttribute('aria-label', s.muted ? labels.unmute : labels.mute);
+      const muteIcon = s.muted ? ICONS.muted : ICONS.volume;
+      const muteLabel = s.muted ? labels.unmute : labels.mute;
+      this.muteBtn.innerHTML =
+        s.mode === 'hero-ambient'
+          ? `${muteIcon}<span class="ambient-mute-label">${escapeHtml(muteLabel)}</span>`
+          : muteIcon;
+      this.muteBtn.setAttribute('aria-label', muteLabel);
       const miniMute = this.miniBarEl.querySelector('[data-act="mute"]');
       const audMute = this.audioUiEl.querySelector('[data-act="mute"]');
       if (miniMute) {
-        miniMute.innerHTML = s.muted ? ICONS.muted : ICONS.volume;
-        miniMute.setAttribute('aria-label', s.muted ? labels.unmute : labels.mute);
+        miniMute.innerHTML = muteIcon;
+        miniMute.setAttribute('aria-label', muteLabel);
       }
       if (audMute) {
-        audMute.innerHTML = s.muted ? ICONS.muted : ICONS.volume;
-        audMute.setAttribute('aria-label', s.muted ? labels.unmute : labels.mute);
+        audMute.innerHTML = muteIcon;
+        audMute.setAttribute('aria-label', muteLabel);
       }
     }
     this.volSlider.value = String(s.muted ? 0 : s.volume);

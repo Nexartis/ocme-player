@@ -38,4 +38,54 @@ describe('@ocme/player-web', () => {
     expect(OcmePlayerElement.observedAttributes).toContain('dismissed');
     expect(BASE_PLAYER_CSS).toContain('.mini-restore-pill');
   });
+
+  it('supports hero-ambient ambient-controls modes, floating mute pill, and 44x44 touch target CSS', () => {
+    expect(OcmePlayerElement.observedAttributes).toContain('ambient-controls');
+    expect(BASE_PLAYER_CSS).toContain('.stage.mode-hero-ambient .bottom-capsule');
+    expect(BASE_PLAYER_CSS).toContain('width: fit-content;');
+    expect(BASE_PLAYER_CSS).toContain('.stage.mode-hero-ambient .unmute-row');
+    expect(BASE_PLAYER_CSS).toContain('.stage.mode-hero-ambient .controls-right');
+    expect(BASE_PLAYER_CSS).toContain('.stage.mode-hero-ambient .hud [data-act="mute"]');
+    expect(BASE_PLAYER_CSS).toContain('.stage.mode-hero-ambient.ambient-controls-badge-only .bottom-zone');
+    expect(BASE_PLAYER_CSS).toContain('.stage.mode-hero-ambient.ambient-controls-none .top-whisper');
+
+    const attrs = new Map<string, string>();
+    const classes = new Set<string>();
+    const el = new OcmePlayerElement() as unknown as {
+      ambientControls: 'pill' | 'badge-only' | 'none';
+      getAttribute: (name: string) => string | null;
+      setAttribute: (name: string, val: string) => void;
+      attributeChangedCallback: (name: string, oldVal: string | null, newVal: string | null) => void;
+      stageEl: { classList: { toggle: (cls: string, force?: boolean) => void } };
+    };
+    el.getAttribute = (name: string) => attrs.get(name) ?? null;
+    el.setAttribute = (name: string, val: string) => {
+      attrs.set(name, val);
+    };
+    el.stageEl = {
+      classList: {
+        toggle: (cls: string, force?: boolean) => {
+          if (force) classes.add(cls);
+          else classes.delete(cls);
+        }
+      }
+    };
+
+    expect(el.ambientControls).toBe('pill');
+    el.ambientControls = 'badge-only';
+    expect(el.ambientControls).toBe('badge-only');
+    expect(attrs.get('ambient-controls')).toBe('badge-only');
+    expect(classes.has('ambient-controls-badge-only')).toBe(true);
+    expect(classes.has('ambient-controls-pill')).toBe(false);
+
+    el.attributeChangedCallback('ambient-controls', 'badge-only', 'none');
+    expect(el.ambientControls).toBe('none');
+    expect(classes.has('ambient-controls-none')).toBe(true);
+    expect(classes.has('ambient-controls-badge-only')).toBe(false);
+
+    el.attributeChangedCallback('ambient-controls', 'none', 'invalid-value');
+    expect(el.ambientControls).toBe('pill');
+    expect(classes.has('ambient-controls-pill')).toBe(true);
+    expect(classes.has('ambient-controls-none')).toBe(false);
+  });
 });

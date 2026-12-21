@@ -1,2 +1,2 @@
 // OCME Portable Player v1 loader
-export * from '/v1/assets/player-92f40de622.js';
+export * from '/v1/assets/player-47ee26d88b.js';
