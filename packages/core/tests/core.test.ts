@@ -75,6 +75,13 @@ describe('@ocme/player-core', () => {
     } as unknown as KeyboardEvent;
     expect(handlePlayerKeydown(space, { enabled: false, isCinemaMode: true }, handlers)).toBe(false);
     expect(togglePlay).not.toHaveBeenCalled();
+
+    const info = { ...space, key: 'i', preventDefault: vi.fn() };
+    const { toggleStats, ...withoutStats } = handlers;
+    expect(handlePlayerKeydown(info, { enabled: true, isCinemaMode: true }, withoutStats)).toBe(false);
+    expect(info.preventDefault).not.toHaveBeenCalled();
+    expect(handlePlayerKeydown(info, { enabled: true, isCinemaMode: true }, handlers)).toBe(true);
+    expect(toggleStats).toHaveBeenCalledOnce();
   });
 
   it('computes EPG lag and handles omarchy-sentinel-session non-fatal auth error cleanly', async () => {

@@ -1,6 +1,6 @@
 {
   "name": "@ocme/player-core",
-  "version": "0.3.2",
+  "version": "0.4.1",
   "description": "Headless TypeScript playback engine, HLS live-edge recovery, single-decoder zap, EPG sync, and MediaSession lock for OCME Portable Player",
   "license": "MIT",
   "type": "module",

@@ -1,5 +1,8 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import { watchPolicy, applyPolicy } from './policy.js';
+  import { exitPip, followPip, pipOwner, publicPipSource, watchPip } from './pip.js';
+  import { DEFAULT_PLAYER_CONFIG_V1 } from '@ocme/player-schemas/runtime';
   import type { OcmePlayerState } from '@ocme/player-core';
   import type {
     OcmeChannelV2,
@@ -15,7 +18,9 @@
     mode = 'cinema',
     ambientControls = 'pill',
     collapsed = false,
-    skin = 'ocme-liquid-glass',
+    skin,
+    managed = false,
+    pipContinuity,
     channel,
     bootstrapUrl,
     locale = 'en',
@@ -43,6 +48,9 @@
     ambientControls?: 'pill' | 'badge-only' | 'none';
     collapsed?: boolean;
     skin?: string | OcmeSkinV2;
+    managed?: boolean;
+    /** Allow public playback across route changes. Defaults to the public live channel endpoint. */
+    pipContinuity?: boolean;
     channel?: string;
     bootstrapUrl?: string;
     locale?: 'en' | 'es';
@@ -68,9 +76,26 @@
   } = $props();
 
   let el: OcmePlayerElement | undefined = $state();
+  let pip = $state.raw<OcmePlayerElement | null>(pipOwner());
+  const waiting = $derived(pip !== null && pip !== el);
+  let alive = true;
 
   onMount(() => {
     defineOcmePlayer();
+    const detach = watchPip(owner => { pip = owner; });
+    return () => {
+      alive = false;
+      detach();
+    };
+  });
+
+  $effect(() => {
+    const element = el;
+    if (element) return untrack(() => followPip(element, () => untrack(() => ({
+      enabled: pipContinuity,
+      managed,
+      local: config ?? DEFAULT_PLAYER_CONFIG_V1
+    }))));
   });
 
   $effect(() => {
@@ -79,34 +104,63 @@
     el.dismissable = dismissable;
     el.dismissed = dismissed;
     if (mode === 'hero-ambient') el.ambientControls = ambientControls;
-    if (channels !== undefined) el.channels = channels;
-    if (typeof skin !== 'string') el.skin = skin;
+    if (policyReady && channels !== undefined) el.channels = channels;
+    if (skin && typeof skin !== 'string') el.skin = skin;
   });
+
+  let policy = $state.raw<OcmePlayerConfigV1>();
+  let firstAttempt = $state(false);
+  const policyReady = $derived(!managed || firstAttempt);
+  let pendingReady = $state.raw<{ target: EventTarget | null; detail: { version: string } }>();
+  $effect(() => {
+    if (managed) return watchPolicy(next => {
+      policy = next;
+      firstAttempt = true;
+    });
+  });
+  const effective = $derived(managed && policy ? applyPolicy(config ?? DEFAULT_PLAYER_CONFIG_V1, policy) : config);
 
   // Loading a manifest starts a new media session. Apply the initial policy
   // first, and never reload the source when a mute event updates that policy.
   $effect(() => {
-    if (el && config !== undefined) el.config = config;
+    if (el && effective !== undefined) {
+      el.config = effective;
+      if (skin && typeof skin !== 'string') el.skin = skin;
+    }
   });
 
+  // A parameter-only SvelteKit navigation can reuse this component. Defer a
+  // replacement public source until PiP ends, and release on loss of access.
+  let applied: { player: OcmePlayerElement; manifest: OcmePlaybackManifestV1 } | undefined;
   $effect(() => {
-    if (el && manifest !== undefined) el.manifest = manifest;
+    if (!policyReady || !el || waiting) return;
+    if (pip === el) {
+      if (pipContinuity === false || (manifest && !publicPipSource(manifest, pipContinuity))) exitPip();
+      return;
+    }
+    if (manifest !== undefined && (applied?.player !== el || applied.manifest !== manifest)) {
+      applied = { player: el, manifest };
+      el.manifest = manifest;
+    }
   });
 
   function handleReady(event: CustomEvent<{ version: string }>) {
-    // The element can connect before Svelte binds the parent component ref.
-    // Let this mount finish before a consumer uses getElement() to tune.
-    const target = event.currentTarget;
-    const detail = event.detail;
-    queueMicrotask(() => {
-      if (el?.isConnected && el === target) onready?.(detail);
-    });
+    pendingReady = { target: event.currentTarget, detail: event.detail };
   }
+
+  $effect(() => {
+    if (!policyReady || !pendingReady || !el) return;
+    const { target, detail } = pendingReady;
+    pendingReady = undefined;
+    queueMicrotask(() => {
+      if (alive && el?.isConnected && el === target && !waiting) onready?.(detail);
+    });
+  });
 
   function handleState(event: CustomEvent<OcmePlayerState>) {
     // The controller emits its defaults before attaching media. Feeding these
     // back into a controlled player can overwrite the requested startup mute.
-    if (!event.detail.ready) return;
+    if (!alive || !event.detail.ready) return;
     // A property setter can synchronously emit state. Reads by the parent
     // must not become dependencies of the effect that set the property.
     untrack(() => onstate?.(event.detail));
@@ -117,7 +171,10 @@
   }
 </script>
 
-<!-- Keep the ambient player's shadow controls below the host page's audio overlay. -->
+<!-- Svelte owns this wrapper. A public player in PiP moves outside that
+     subtree before destruction so route cleanup cannot disconnect its video. -->
+<div class="ocme-pip-slot">
+{#if !waiting}
 <ocme-player
   bind:this={el}
   style:isolation={mode === 'hero-ambient' ? 'isolate' : null}
@@ -128,7 +185,8 @@
   dismissed={dismissed ? 'true' : 'false'}
   skin={typeof skin === 'string' ? skin : undefined}
   {channel}
-  bootstrap-url={bootstrapUrl}
+  aria-busy={!policyReady}
+  bootstrap-url={policyReady ? bootstrapUrl : undefined}
   {locale}
   {webmcp}
   {shortcuts}
@@ -138,12 +196,38 @@
   onocme-ready={handleReady}
   onocme-state={handleState}
   onocme-timeupdate={(e: CustomEvent<{ currentTimeSec: number; durationSec: number }>) =>
-    ontimeupdate?.(e.detail)}
-  onocme-channel-change={(e: CustomEvent) => onchannelchange?.(e.detail)}
-  onocme-error={(e: CustomEvent) => onerror?.(e.detail)}
-  onocme-expand={() => onexpand?.()}
-  onocme-dismiss={() => ondismiss?.()}
-  onocme-restore={() => onrestore?.()}
+    alive && ontimeupdate?.(e.detail)}
+  onocme-channel-change={(e: CustomEvent) => alive && onchannelchange?.(e.detail)}
+  onocme-error={(e: CustomEvent) => alive && onerror?.(e.detail)}
+  onocme-expand={() => alive && onexpand?.()}
+  onocme-dismiss={() => alive && ondismiss?.()}
+  onocme-restore={() => alive && onrestore?.()}
 >
   {@render children?.()}
 </ocme-player>
+{/if}
+{#if pip && mode !== 'hero-ambient' && !collapsed && !dismissed}
+  <button type="button" class="ocme-pip-return" onclick={exitPip}>
+    {locale === 'es' ? 'Salir de imagen en imagen' : 'Exit Picture in Picture'}
+  </button>
+{/if}
+</div>
+
+<style>
+  .ocme-pip-slot {
+    display: contents;
+  }
+  .ocme-pip-return {
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-height: 44px;
+    border: 0;
+    background: #101114;
+    color: white;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+    cursor: pointer;
+  }
+</style>

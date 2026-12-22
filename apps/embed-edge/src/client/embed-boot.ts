@@ -6,7 +6,7 @@ import {
 } from '@ocme/player-schemas/runtime';
 import type { PlayerSurfaceMode } from '@ocme/player-schemas/telemetry';
 import { parseEmbedParentCommand } from '@ocme/player-schemas/embed-message';
-import { OcmePlayerElement, defineOcmePlayer } from '@ocme/player-web';
+import { OCME_PLAYER_VERSION, OcmePlayerElement, defineOcmePlayer } from '@ocme/player-web';
 
 defineOcmePlayer();
 
@@ -113,9 +113,9 @@ window.addEventListener('message', (ev) => {
       return;
     }
     sendToParent('ocme:ready', {
-      version: '0.3.0',
+      version: OCME_PLAYER_VERSION,
       kind: meta.targetType,
-      canSwitchChannel: meta.targetType === 'channel'
+      canSwitchChannel: cfg.features.channelSwitcher && meta.targetType === 'channel'
     });
     return;
   }
@@ -161,7 +161,7 @@ window.addEventListener('message', (ev) => {
     }
     case 'tuneChannelBySlug':
       // Strictly disabled on /w/:did single-work embeds
-      if (meta.targetType === 'channel' && isValidChannelSlug(cmd.payload.slug)) {
+      if (cfg.features.channelSwitcher && meta.targetType === 'channel' && isValidChannelSlug(cmd.payload.slug)) {
         void player.tuneChannel(cmd.payload.slug);
       }
       break;

@@ -284,6 +284,9 @@ importers:
       '@ocme/player-schemas':
         specifier: workspace:*
         version: link:../schemas
+      hls.js:
+        specifier: ^1.7.4
+        version: 1.7.5
 
 packages:
 

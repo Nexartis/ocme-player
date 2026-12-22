@@ -7,7 +7,7 @@ const SHOT_DIR = process.env.OCME_SCREENSHOT_DIR || 'test-results/screenshots';
 mkdirSync(SHOT_DIR, { recursive: true });
 
 test.describe('OCME Portable Player E2E Matrix', () => {
-  test('1. Progressive VOD MP4 playback, captions, clamped sprites.vtt, Stats HUD, and C2PA Honesty', async ({
+  test('1. Progressive VOD MP4 playback, captions, clamped sprites.vtt, quiet options, and C2PA Honesty', async ({
     page
   }) => {
     await page.goto('/test-harness');
@@ -72,11 +72,10 @@ test.describe('OCME Portable Player E2E Matrix', () => {
     const tipBox = await tip.boundingBox();
     expect(tipBox!.x).toBeGreaterThanOrEqual(box!.x);
 
-    // Open Stats HUD with keyboard I
+    // Diagnostics are not part of the viewer experience.
     await p1.locator('.stage').focus();
     await page.keyboard.press('i');
-    await expect(p1.locator('.stats-hud')).toBeVisible();
-    await expect(p1.locator('.stats-hud')).toContainText('STATS FOR NERDS');
+    await expect(p1.locator('.stats-hud, [data-act="stats"], [data-act="quality"]')).toHaveCount(0);
 
     // Verify unsafe poster attribute (SVG / non-HTTPS) is blocked by raster/SSRF guard
     const posterBlocked = await page.evaluate(() => {
@@ -89,6 +88,7 @@ test.describe('OCME Portable Player E2E Matrix', () => {
     expect(posterBlocked).not.toContain('evil.svg');
 
     // Open Provenance tab & verify Registry Attested (NOT C2PA Verified) + DID copy/verify + 10,000-bps split
+    await p1.locator('.options summary').click();
     await p1.locator('.hud [data-act="provenance"]').click();
     await expect(p1.locator('.c2pa-registry_attested')).toContainText('OCME Registry Attested');
     await expect(p1.locator('.trust-panel')).toContainText('did:webvh:prod.ocmeregistry.com:content:vod1');
@@ -164,7 +164,8 @@ test.describe('OCME Portable Player E2E Matrix', () => {
     });
 
     // Verify Tap-to-Unmute unlocks audio in-place without destroying video currentTime
-    const unmuteBtn = p1.locator('[data-act="unmute"]');
+    const unmuteBtn = p1.locator('.hud [data-act="mute"]');
+    await expect(unmuteBtn).toHaveAttribute('aria-label', 'Unmute');
     await expect(unmuteBtn).toBeVisible();
     await unmuteBtn.click();
     const isMutedAfter = await page.evaluate(
@@ -215,7 +216,9 @@ test.describe('OCME Portable Player E2E Matrix', () => {
     await p1.locator('[data-peek="horizon-coming"]').click();
     await expect(p1.locator('.peek-card')).toContainText('Previewing channel guide');
     await p1.locator('[data-tune="dirt-surf-snow"]').click();
-    await expect(p1.locator('.zap-osd')).toBeVisible();
+    await expect(p1.locator('.zap-osd')).toHaveText(/.+/);
+    await expect(p1.locator('.drawer')).not.toHaveClass(/open/);
+    await expect(p1.locator('.whisper-pill')).toContainText(/Dirt/i);
     const videoCount = await page.evaluate(
       () => document.getElementById('p1')?.shadowRoot?.querySelectorAll('video').length ?? 0
     );
@@ -254,7 +257,7 @@ test.describe('OCME Portable Player E2E Matrix', () => {
     await page.goto('/svelte-harness');
     const player = page.locator('ocme-player');
     const video = player.locator('video');
-    const unmute = player.locator('[data-act="unmute"]');
+    const unmute = player.locator('.hud [data-act="mute"]');
     await expect(unmute).toBeVisible();
     await expect(video).toHaveJSProperty('muted', true);
     const start = await video.evaluate((v: HTMLVideoElement) => {
@@ -262,10 +265,10 @@ test.describe('OCME Portable Player E2E Matrix', () => {
       return v.currentTime;
     });
 
-    await unmute.click();
+    await unmute.click({ timeout: 3500 });
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(start + 0.25);
     await expect(video).toHaveJSProperty('muted', false);
-    await expect(unmute).toBeHidden();
+    await expect(unmute).toHaveAttribute('aria-label', 'Mute');
     await player.locator('.hud [data-act="mute"]').click();
     await expect(unmute).toBeVisible();
     await unmute.press('Enter');
@@ -343,6 +346,7 @@ test.describe('OCME Portable Player E2E Matrix', () => {
 
     // Emulate reducedTransparency + reducedMotion & run axe-core
     await page.emulateMedia({ reducedMotion: 'reduce', reducedTransparency: 'reduce' });
+    await p1.locator('.options summary').click();
     await p1.locator('.hud [data-act="provenance"]').click();
     const axe = await new AxeBuilder({ page }).analyze();
     const severe = axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
@@ -407,13 +411,11 @@ test.describe('OCME Portable Player E2E Matrix', () => {
     expect(playBox!.width).toBeGreaterThanOrEqual(44);
     expect(playBox!.height).toBeGreaterThanOrEqual(44);
 
-    // Verify no overlap between Tap-to-Unmute and Top Whisper Bar at 375px
+    // The sole sound action must stay clear of the title and switcher.
     const topBox = await embedPlayer.locator('.top-whisper').boundingBox();
-    const unmuteBtn = embedPlayer.locator('[data-act="unmute"]');
-    if (await unmuteBtn.isVisible()) {
-      const unmuteBox = await unmuteBtn.boundingBox();
-      expect(unmuteBox!.y).toBeGreaterThanOrEqual(topBox!.y + topBox!.height);
-    }
+    const sound = embedPlayer.locator('.hud [data-act="mute"]');
+    await expect(sound).toHaveCount(1);
+    expect((await sound.boundingBox())!.y).toBeGreaterThanOrEqual(topBox!.y + topBox!.height);
 
     await page.screenshot({ path: `${SHOT_DIR}/embed-375x812.png`, fullPage: false });
 
@@ -539,4 +541,173 @@ test.describe('OCME Portable Player E2E Matrix', () => {
     await expect(p1.locator('.hud [data-act="mute"] .ambient-mute-label')).toHaveCount(0);
     await expect(p1.locator('.hud [data-act="fullscreen"]')).toBeVisible();
   });
+});
+
+test('The mini player, browser view and fullscreen keep one decoder and guide', async ({ page }) => {
+  await page.goto('/test-harness');
+  const player = page.locator('#p1');
+  await expect(player.locator('.hud [data-act="guide"]')).toBeVisible();
+  await player.evaluate((el) => {
+    el.setAttribute('mode', 'mini-dock');
+    const media = el.shadowRoot!.querySelector('video')!;
+    media.dataset.original = 'yes';
+    media.addEventListener('loadstart', () => { media.dataset.reloaded = 'yes'; });
+  });
+  const stage = player.locator('.stage');
+  await stage.hover();
+  await player.evaluate((el) => { el.style.setProperty('--ocme-mini-width', '320px'); });
+  await stage.hover();
+  await stage.screenshot({ path: SHOT_DIR + '/mini.png' });
+  await player.locator('.mini-bar [data-act="guide"]').click();
+  await expect(player.locator('.drawer')).toHaveClass(/open/);
+  await page.keyboard.press('Escape');
+  await player.locator('.mini-bar [data-act="browser"]').click();
+  await expect(stage).toHaveClass(/browser-mode/);
+  expect((await stage.boundingBox())?.width).toEqual(page.viewportSize()!.width);
+  await stage.screenshot({ path: SHOT_DIR + '/browser.png' });
+  await expect(player.locator('.hud [data-act="guide"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(stage).not.toHaveClass(/browser-mode/);
+  await stage.hover();
+  await player.locator('.mini-bar [data-act="fullscreen"]').click();
+  await expect(stage).toHaveClass(/is-fullscreen/);
+  await page.evaluate(() => document.exitFullscreen());
+  await expect(stage).toHaveClass(/mode-mini-dock/);
+  await expect(player.locator('video')).toHaveAttribute('data-original','yes');
+  await expect(player.locator('video')).not.toHaveAttribute('data-reloaded','yes');
+});
+
+test('A managed pause stops direct playback and blocks subsequent work and HLS loads', async ({ page }) => {
+  await page.goto('/svelte-harness');
+  const player = page.locator('ocme-player');
+  await expect(player.locator('video')).toHaveJSProperty('paused', false);
+  const checks = await player.evaluate(async (el: any) => {
+    const media = el.shadowRoot.querySelector('video');
+    const manifest = el.getPlaybackState().manifest;
+    el.config = { schemaVersion: 1, killSwitch: { global: true, reason: 'Test stop' } };
+    const paused = media.paused;
+    el.manifest = manifest;
+    el.play();
+    const work = el.getPlaybackState().error?.code;
+    await el.playerController.loadDirectStream({ hlsUrl: location.origin+'/fixtures/modeb/master.m3u8', channelId: 'test', channelName: 'Test' });
+    return { paused, work, stream: el.getPlaybackState().error?.code, source: media.getAttribute('src') };
+  });
+  expect(checks).toEqual({ paused:true, work:'ERR_CHANNEL_DISABLED', stream:'ERR_CHANNEL_DISABLED', source:null });
+});
+
+test('Default captions match native track state and toggle on the first tap', async ({ browser }) => {
+  const page = await browser.newPage({ viewport:{width:360,height:700}, hasTouch:true });
+  try {
+    await page.goto('/svelte-harness');
+    const el = page.locator('ocme-player');
+    await expect(el.locator('video')).toHaveJSProperty('paused',false);
+    await el.evaluate((p: any) => {
+      p.manifest = { ...p.getPlaybackState().manifest, captions:[{ src:location.origin+'/fixtures/captions.vtt', srclang:'en',label:'English',default:true }] };
+    });
+    const cc = el.locator('.hud [data-act="captions"]');
+    await expect(cc).toHaveAttribute('aria-pressed','true');
+    await cc.tap({ timeout: 3500 });
+    await expect(cc).toHaveAttribute('aria-pressed','false');
+    expect(await el.locator('video').evaluate((v: HTMLVideoElement) => v.textTracks[0]?.mode)).toEqual('disabled');
+    expect(await cc.evaluate(b=> b.getBoundingClientRect().width)).toBeGreaterThanOrEqual(44);
+  } finally { await page.close(); }
+});
+
+test('Idle picture stays clear and touch exposes a usable channel switcher', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 360, height: 700 }, hasTouch: true });
+  try {
+    await page.goto('/test-harness');
+    const player = page.locator('#p1');
+    const stage = player.locator('.stage');
+    await expect(player.locator('video')).toHaveJSProperty('paused', false);
+    await expect(stage).not.toHaveClass(/hud-visible/, { timeout: 6000 });
+    await player.locator('video').tap();
+    await expect(stage).toHaveClass(/hud-visible/);
+    const guide = player.locator('.hud [data-act="guide"]');
+    await expect(guide).toHaveAccessibleName('Channels');
+    await guide.tap();
+    await expect(player.locator('.drawer')).toHaveClass(/open/);
+    await player.locator('[data-tune="dirt-surf-snow"]').tap();
+    await expect(player.locator('.drawer')).not.toHaveClass(/open/);
+    await expect(player.locator('.whisper-pill')).toContainText(/Dirt/i);
+    await player.evaluate((el: any) => {
+      el.config = { schemaVersion: 1, features: { channelSwitcher: false } };
+    });
+    await expect(guide).toBeHidden();
+  } finally { await page.close(); }
+});
+
+test('Managed startup waits for the switchboard before fetching media', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', req => { if (req.url().includes('vod.mp4')) requests.push(req.url()); });
+  await page.route('**/api/public/player-policy.json', async route => {
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await route.fulfill({ json: { schemaVersion: 1, killSwitch: { global: true, reason: 'Maintenance' } } });
+  });
+  await page.goto('/svelte-harness?managed');
+  await expect(page.locator('ocme-player .status-slate')).toContainText('Maintenance');
+  expect(requests).toEqual([]);
+});
+
+test('screen actions share the lower right and the viewer controls omit diagnostics', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'pictureInPictureEnabled', { value: true });
+    Object.defineProperty(HTMLVideoElement.prototype, 'requestPictureInPicture', {
+      value: async () => ({})
+    });
+  });
+  await page.goto('/test-harness');
+  const player = page.locator('#p1');
+  await expect(player.locator('video')).toHaveJSProperty('paused', false);
+  for (const bar of ['.bottom-capsule', '.mini-bar']) {
+    if (bar === '.mini-bar') {
+      await player.evaluate(el => {
+        el.setAttribute('mode', 'mini-dock');
+        el.setAttribute('collapsed', 'false');
+      });
+    }
+    await player.locator('.stage').hover();
+    const views = player.locator(bar + ' .controls-right :is([data-act="pip"], [data-act="browser"], [data-act="fullscreen"])');
+    await expect(views).toHaveCount(3);
+    await expect(views.first()).toBeVisible();
+    expect(await views.evaluateAll(nodes => nodes.map(n => n.getAttribute('data-act'))))
+      .toEqual(['pip', 'browser', 'fullscreen']);
+  }
+  await expect(player.locator('.options [data-act="pip"], [data-act="stats"], .stats-hud')).toHaveCount(0);
+});
+
+test('the viewer controls sound through both directions of a live switch', async ({ page }) => {
+  await page.goto('/test-harness');
+  const player = page.locator('#p1');
+  const video = player.locator('video');
+  await expect(video).toHaveJSProperty('paused', false);
+  const mute = player.locator('.hud [data-act="mute"]');
+  for (const [slug, muted] of [['dirt-surf-snow', false], ['mvc', true]] as const) {
+    await player.locator('.stage').hover();
+    await mute.click();
+    await expect(video).toHaveJSProperty('muted', muted);
+    await player.locator('.hud [data-act="guide"]').click();
+    await player.locator('[data-tune="' + slug + '"]').click();
+    await expect.poll(() => player.evaluate((el: any) => el.getPlaybackState().activeChannel?.slug)).toBe(slug);
+    await expect(video).toHaveJSProperty('paused', false);
+    await expect(video).toHaveJSProperty('muted', muted);
+  }
+});
+
+test('PiP keeps the original video through route replacement and releases it on exit', async ({ page }) => {
+  await page.goto('/svelte-harness?pip');
+  const video = page.locator('ocme-player video').first();
+  await expect(video).toHaveJSProperty('paused', false);
+  const original = await video.elementHandle();
+  await original!.evaluate(el => el.dispatchEvent(new Event('enterpictureinpicture')));
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(page.locator('[data-ocme-pip-host] ocme-player')).toHaveCount(1);
+  const position = await original!.evaluate(el => (el as HTMLVideoElement).currentTime);
+  await expect.poll(() => original!.evaluate(el =>
+    el.isConnected && !(el as HTMLVideoElement).paused ? (el as HTMLVideoElement).currentTime : -1
+  )).toBeGreaterThan(position);
+  await original!.evaluate(el => el.dispatchEvent(new Event('leavepictureinpicture')));
+  await expect(page.locator('[data-ocme-pip-host]')).toHaveCount(0);
+  await expect.poll(() => original!.evaluate(el => el.isConnected)).toBe(false);
+  await expect(page.locator('ocme-player video')).toHaveJSProperty('paused', false);
 });

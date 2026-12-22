@@ -5,7 +5,7 @@ export interface ShortcutHandlers {
   toggleMute(): void;
   toggleFullscreen(): void;
   toggleCaptions(): void;
-  toggleStats(): void;
+  toggleStats?(): void;
   toggleGuide(): void;
   togglePalette(): void;
   seekBy(deltaSec: number): void;
@@ -70,7 +70,7 @@ export function handlePlayerKeydown(
     handlers.toggleCaptions();
     return true;
   }
-  if (key === 'i') {
+  if (key === 'i' && handlers.toggleStats) {
     ev.preventDefault();
     handlers.toggleStats();
     return true;
