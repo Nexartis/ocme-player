@@ -72,7 +72,9 @@ import {
   OCME_PLAYER_VERSION,
   OcmeMediaEngine,
   OcmePlayerController,
-  fetchChannelNowPlaying
+  mediaCoordinator,
+  fetchChannelNowPlaying,
+  isWorkDisabledByKillSwitch
 } from '../src/index.js';
 
 interface MockVideo {
@@ -171,8 +173,257 @@ describe('@ocme/player-core v0.3.0 playback hardening & direct-stream mode', () 
     vi.restoreAllMocks();
   });
 
-  it('exports OCME_PLAYER_VERSION 0.3.2', () => {
-    expect(OCME_PLAYER_VERSION).toBe('0.3.2');
+  it('exports OCME_PLAYER_VERSION 0.4.1', () => {
+    expect(OCME_PLAYER_VERSION).toBe('0.4.1');
+  });
+
+  it('exports the controller work gate for public audio receivers', () => {
+    const stops = ['did:webvh:prod.ocmeregistry.com:content:track'];
+    expect(isWorkDisabledByKillSwitch('did:webvh:did.ocmeregistry.com:content:track', stops)).toBe(true);
+    expect(isWorkDisabledByKillSwitch('did:webvh:dev.ocmeregistry.com:content:track', stops)).toBe(false);
+  });
+
+  describe('bootstrap and route lifetime', () => {
+    const url = 'https://station.example.com/bootstrap';
+    const channel = {
+      id: 'station', name: 'Station', shortName: 'STA', slug: 'station', tagline: '',
+      channelNumber: 5, displayNumber: 'CH 05', sortOrder: 5, directoryVisibility: 'public',
+      url: 'https://station.example.com', publicOrigin: 'https://station.example.com',
+      broadcasterDid: '', hlsUrl: 'https://station.example.com/live.m3u8',
+      hlsMasterUrl: 'https://station.example.com/live.m3u8',
+      nowPlayingUrl: 'https://station.example.com/now', tvGuideUrl: 'https://station.example.com/guide',
+      isFeatured: false, featuredRank: null, featuredBadge: null, branding: {}, version: 2
+    } as const;
+    const stop = { schemaVersion: 1, killSwitch: { global: true }, features: { cast: false, airplay: false } };
+
+    it.each(['before', 'during'])('retains a stop applied %s a directory fetch that omits config', async (when) => {
+      const fetch = vi.fn(async () => Response.json({ channels: [channel] }));
+      vi.stubGlobal('fetch', fetch);
+      const ctrl = new OcmePlayerController();
+      ctrl.attachMedia(createMockVideo() as unknown as HTMLMediaElement);
+      try {
+        if (when === 'before') ctrl.setConfig(stop);
+        const pending = ctrl.loadBootstrap(url, channel.slug);
+        if (when === 'during') ctrl.setConfig(stop);
+        await pending;
+        expect(ctrl.getState().channels[0]?.slug).toBe(channel.slug);
+        expect(ctrl.getState().config.killSwitch.global).toBe(true);
+        expect(ctrl.getState().config.features.cast).toBe(false);
+        expect(ctrl.getState().error?.code).toBe('ERR_CHANNEL_DISABLED');
+        expect(hlsInstances).toHaveLength(0);
+        expect(fetch).toHaveBeenCalledTimes(1);
+      } finally {
+        ctrl.dispose();
+      }
+    });
+
+    it('accepts refreshed bootstrap policy when there is no host policy', async () => {
+      const fetch = vi.fn()
+        .mockResolvedValueOnce(Response.json({ channels: [] }))
+        .mockResolvedValueOnce(Response.json({ channels: [channel], config: stop }));
+      vi.stubGlobal('fetch', fetch);
+      const ctrl = new OcmePlayerController();
+      try {
+        await ctrl.loadBootstrap(url);
+        await ctrl.loadBootstrap(url);
+        expect(ctrl.getState().error?.code).toBe('ERR_CHANNEL_DISABLED');
+      } finally {
+        ctrl.dispose();
+      }
+    });
+
+    it('ignores a late bootstrap after a second request wins, even in a collapsed dock', async () => {
+      let complete!: (response: Response) => void;
+      const first = new Promise<Response>(resolve => { complete = resolve; });
+      vi.stubGlobal('fetch', vi.fn()
+        .mockReturnValueOnce(first)
+        .mockResolvedValueOnce(Response.json({ channels: [channel], config: stop })));
+      const ctrl = new OcmePlayerController({ mode: 'mini-dock' });
+      try {
+        const older = ctrl.loadBootstrap(url);
+        await ctrl.loadBootstrap(url);
+        complete(Response.json({ channels: [] }));
+        await older;
+        expect(ctrl.getState().channels[0]?.slug).toBe(channel.slug);
+        expect(ctrl.getState().config.killSwitch.global).toBe(true);
+      } finally {
+        ctrl.dispose();
+      }
+    });
+
+    it('ignores a stale fetch error on navigation but reports an active request failure', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Offline')));
+      const ctrl = new OcmePlayerController();
+      await expect(ctrl.loadBootstrap(url)).rejects.toThrow('Offline');
+      const pending = ctrl.loadBootstrap(url);
+      ctrl.dispose();
+      await expect(pending).resolves.toEqual([]);
+    });
+
+    it.each(['bootstrap', 'tune'])('cannot restart now-playing after disposal during %s', async (operation) => {
+      vi.useFakeTimers();
+      const fetch = vi.fn(async () => Response.json({ channels: [channel] }));
+      vi.stubGlobal('fetch', fetch);
+      const ctrl = new OcmePlayerController();
+      ctrl.attachMedia(createMockVideo() as unknown as HTMLMediaElement);
+      if (operation === 'tune') ctrl.setChannels([channel]);
+      const pending = operation === 'tune' ? ctrl.tuneChannel(channel.slug) : ctrl.loadBootstrap(url);
+      ctrl.dispose();
+      await pending;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetch).toHaveBeenCalledTimes(operation === 'tune' ? 0 : 1);
+      if (operation === 'bootstrap') expect(ctrl.getState().channels).toEqual([]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  it('denies native output for cookie sessions before loading and restores it only for public sources', async () => {
+    const video = createMockVideo();
+    const ctrl = new OcmePlayerController();
+    const work = {
+      schemaVersion: 1, kind: 'creator-work', authStrategy: 'public', status: 'vod',
+      title: 'Public work', sources: [{ url: 'https://cdn.example.com/public.mp4', type: 'mp4' }],
+      provenance: { c2paVerificationState: 'none', creators: [], splitState: 'unallocated' }
+    };
+    const restricted = {
+      ...work, authStrategy: 'cookie-session',
+      sources: [{ url: 'https://cdn.example.com/private.mp4', type: 'mp4' }]
+    };
+    ctrl.attachMedia(video as unknown as HTMLMediaElement);
+    expect(video.disableRemotePlayback).toBe(true);
+    await ctrl.loadManifest(work);
+    expect(video.disableRemotePlayback).toBe(false);
+    expect(video.attributes.get('x-webkit-airplay')).toBe('allow');
+    await ctrl.loadManifest(restricted);
+    expect(video.src).toBe('https://cdn.example.com/private.mp4');
+    expect(video.disableRemotePlayback).toBe(true);
+    expect(video.attributes.has('disableremoteplayback')).toBe(true);
+    expect(video.attributes.get('x-webkit-airplay')).toBe('deny');
+    ctrl.setConfig({ features: { cast: true, airplay: true } });
+    expect(video.disableRemotePlayback).toBe(true);
+    await ctrl.loadManifest(work);
+    expect(video.disableRemotePlayback).toBe(false);
+    ctrl.setConfig({ features: { cast: false, airplay: false } });
+    expect(video.disableRemotePlayback).toBe(true);
+    expect(video.attributes.get('x-webkit-airplay')).toBe('deny');
+    ctrl.dispose();
+  });
+
+  it('refuses to attach private media until a wireless receiver has disconnected', async () => {
+    const video = Object.assign(createMockVideo(), { webkitCurrentPlaybackTargetIsWireless: true });
+    const ctrl = new OcmePlayerController();
+    ctrl.attachMedia(video as unknown as HTMLMediaElement);
+    const restricted = {
+      schemaVersion: 1, kind: 'creator-work', authStrategy: 'cookie-session', status: 'vod',
+      title: 'Private work', sources: [{ url: 'https://cdn.example.com/private.mp4', type: 'mp4' }],
+      provenance: { c2paVerificationState: 'none', creators: [], splitState: 'unallocated' }
+    };
+    await ctrl.loadManifest(restricted);
+    expect(video.src).toBe('');
+    expect(ctrl.getState().error?.code).toBe('ERR_REMOTE_OUTPUT_RESTRICTED');
+    video.webkitCurrentPlaybackTargetIsWireless = false;
+    await ctrl.loadManifest(restricted);
+    expect(video.src).toBe('https://cdn.example.com/private.mp4');
+    expect(video.disableRemotePlayback).toBe(true);
+    ctrl.dispose();
+  });
+
+  it.each(['cinema', 'mini-dock', 'hero-ambient'] as const)(
+    'preserves explicit sound across channel changes, policy refreshes and retries in %s',
+    async (mode) => {
+      vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false })));
+      const video = createMockVideo();
+      const ctrl = new OcmePlayerController({ mode });
+      const policy = { schemaVersion: 1, autoplayPolicy: 'muted-autoplay' };
+      ctrl.setConfig(policy);
+      ctrl.attachMedia(video as unknown as HTMLMediaElement);
+      ctrl.setChannels([5, 6].map(channelNumber => {
+        const origin = `https://station-${channelNumber}.example.com`;
+        const slug = `station-${channelNumber}`;
+        return {
+          id: slug, name: slug, shortName: slug, slug, tagline: '', channelNumber,
+          displayNumber: `CH 0${channelNumber}`, sortOrder: channelNumber, directoryVisibility: 'public',
+          url: origin, publicOrigin: origin, broadcasterDid: '',
+          hlsUrl: origin + '/live.m3u8', hlsMasterUrl: origin + '/live.m3u8',
+          nowPlayingUrl: origin + '/now', tvGuideUrl: origin + '/guide',
+          isFeatured: false, featuredRank: null, featuredBadge: null, branding: {}, version: 2
+        };
+      }));
+      try {
+        await ctrl.tuneChannel(5);
+        expect(video.muted).toBe(true);
+        ctrl.toggleMute();
+        ctrl.setConfig({ ...policy });
+        await ctrl.nextChannel();
+        expect(ctrl.getState().activeChannel?.channelNumber).toBe(6);
+        expect(ctrl.getState().muted).toBe(false);
+        expect(video.muted).toBe(false);
+        await ctrl.retry();
+        expect(video.muted).toBe(false);
+        ctrl.setMuted(true);
+        ctrl.setConfig({ ...policy, autoplayPolicy: 'audible-fallback-muted' });
+        await ctrl.prevChannel();
+        expect(ctrl.getState().muted).toBe(true);
+        expect(video.muted).toBe(true);
+      } finally {
+        ctrl.dispose();
+      }
+    }
+  );
+
+  it('keeps direct stream defaults separate from live volume and mute choices', async () => {
+    const ctrl = new OcmePlayerController();
+    const video = createMockVideo();
+    ctrl.attachMedia(video as unknown as HTMLMediaElement);
+    const stream = { channelName: 'Live', hlsUrl: 'https://stream.example.com/live.m3u8', muted: true };
+    try {
+      await ctrl.loadDirectStream(stream);
+      expect(video.muted).toBe(true);
+      video.dispatch('playing');
+      const claim = vi.spyOn(mediaCoordinator, 'claimActive');
+      ctrl.setVolume(0.35);
+      expect(claim).toHaveBeenCalledWith(ctrl.instanceId);
+      await ctrl.retry();
+      expect(video.muted).toBe(false);
+      ctrl.setVolume(0);
+      await ctrl.loadDirectStream({ ...stream, muted: false });
+      expect(video.muted).toBe(true);
+      ctrl.toggleMute();
+      expect(video.volume).toBe(0.35);
+      expect(ctrl.getState().volume).toBe(0.35);
+      expect(video.muted).toBe(false);
+      ctrl.setConfig({ schemaVersion: 1, autoplayPolicy: 'muted-autoplay' });
+      await ctrl.retry();
+      expect(video.muted).toBe(false);
+    } finally {
+      ctrl.dispose();
+    }
+  });
+
+  it('honors browser denial and gesture-only policy despite a live unmute', async () => {
+    const ctrl = new OcmePlayerController({ mode: 'mini-dock' });
+    const video = createMockVideo();
+    ctrl.attachMedia(video as unknown as HTMLMediaElement);
+    const stream = { channelName: 'Live', hlsUrl: 'https://stream.example.com/live.m3u8' };
+    try {
+      ctrl.setMuted(false);
+      ctrl.setConfig({ schemaVersion: 1, autoplayPolicy: 'user-gesture' });
+      await ctrl.loadDirectStream({ ...stream, autoplay: true });
+      hlsInstances.at(-1)!.emit(MockHlsInstance.Events.MANIFEST_PARSED, { levels: [] });
+      expect(video.play).not.toHaveBeenCalled();
+      video.play.mockRejectedValueOnce(Object.assign(new Error('Blocked'), { name: 'NotAllowedError' }));
+      ctrl.play();
+      await Promise.resolve();
+      await ctrl.retry();
+      expect(ctrl.getState().autoplayBlocked).toBe(true);
+      expect(video.muted).toBe(true);
+      ctrl.setMuted(false);
+      await ctrl.retry();
+      expect(video.muted).toBe(false);
+      expect(ctrl.getState().autoplayBlocked).toBe(false);
+    } finally {
+      ctrl.dispose();
+    }
   });
 
   it('treats AbortError as benign in controller.play() and engine tryAutoplay(), and only flags NotAllowedError as autoplayBlocked', async () => {
@@ -494,6 +745,26 @@ describe('@ocme/player-core v0.3.0 playback hardening & direct-stream mode', () 
     expect(onError).toHaveBeenCalledWith('ERR_STREAM_UNAVAILABLE', expect.any(String), true);
 
     engine.dispose();
+  });
+
+  it('tracks Safari native PiP on attach, external changes, replacement and disposal', () => {
+    const ctrl = new OcmePlayerController();
+    const video = Object.assign(createMockVideo(), { webkitPresentationMode: 'picture-in-picture' });
+    const replacement = createMockVideo();
+    const event = 'webkitpresentationmodechanged';
+    ctrl.attachMedia(video as unknown as HTMLMediaElement);
+    expect(ctrl.getState().isInPip).toBe(true);
+    video.webkitPresentationMode = 'inline';
+    video.dispatch(event);
+    expect(ctrl.getState().isInPip).toBe(false);
+    video.webkitPresentationMode = 'picture-in-picture';
+    video.dispatch(event);
+    expect(ctrl.getState().isInPip).toBe(true);
+    ctrl.attachMedia(replacement as unknown as HTMLMediaElement);
+    expect(video.listeners.get(event)?.size).toBe(0);
+    expect(ctrl.getState().isInPip).toBe(false);
+    ctrl.dispose();
+    expect(replacement.listeners.get(event)?.size).toBe(0);
   });
 
   it('tracks PiP state reactively and safely no-ops in SSR environments', async () => {

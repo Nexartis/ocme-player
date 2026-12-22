@@ -15,6 +15,8 @@ await esbuild.build({
   target: 'es2022',
   external: [
     'hls.js',
+    './cast-sender.js',
+    './hls-loader.js',
     '@ocme/player-schemas',
     '@ocme/player-schemas/runtime',
     '@ocme/player-schemas/skins',

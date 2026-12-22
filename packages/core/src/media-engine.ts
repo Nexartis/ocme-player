@@ -8,15 +8,19 @@ export function isAbortError(err: unknown): boolean {
   return Boolean(err && typeof err === 'object' && (err as { name?: string }).name === 'AbortError');
 }
 
-let hlsModulePromise: Promise<{ default: typeof HlsType }> | null = null;
-function importHlsModule(): Promise<{ default: typeof HlsType }> {
-  return (hlsModulePromise ??= import('hls.js').catch((err) => {
+// Native HLS and file playback do not need the HLS.js adapter. Load both
+// modules together and fail closed if the guarded loader is unavailable.
+const loadHlsModules = () => Promise.all([import('hls.js'), import('./hls-loader.js')]);
+let hlsModulePromise: ReturnType<typeof loadHlsModules> | null = null;
+function importHlsModule() {
+  return (hlsModulePromise ??= loadHlsModules().catch((err) => {
     hlsModulePromise = null;
     throw err;
   }));
 }
 
 export interface MediaEngineCallbacks {
+  prepareOutput?(): boolean;
   onPlaying(): void;
   onPaused?(): void;
   onBuffering(buffering: boolean): void;
@@ -209,6 +213,9 @@ export class OcmeMediaEngine {
 
   async load(options: LoadMediaOptions): Promise<void> {
     this.teardownPlayback();
+    // Re-enable wireless routing only after the previous source is gone, and
+    // refuse a restricted load if the browser still reports a connected sink.
+    if (this.#callbacks.prepareOutput && !this.#callbacks.prepareOutput()) return;
     const gen = this.#loadGeneration;
     this.#userPaused = false;
     this.#pausedAtMs = 0;
@@ -225,13 +232,8 @@ export class OcmeMediaEngine {
     this.currentOptions = { ...options, url: safeUrl };
 
     this.#media.muted = options.muted;
-    this.#media.removeAttribute('disableremoteplayback');
-    if ('disableRemotePlayback' in this.#media) {
-      (this.#media as HTMLMediaElement & { disableRemotePlayback: boolean }).disableRemotePlayback = false;
-    }
     this.#media.setAttribute('playsinline', '');
     this.#media.setAttribute('webkit-playsinline', 'true');
-    this.#media.setAttribute('x-webkit-airplay', 'allow');
 
     if (options.type !== 'hls') {
       const mime = normalizeMimeType(options.mimeType);
@@ -248,7 +250,7 @@ export class OcmeMediaEngine {
     }
 
     try {
-      const mod = await importHlsModule();
+      const [mod, { createHls }] = await importHlsModule();
       if (this.#disposed || gen !== this.#loadGeneration) return;
       const Hls = mod.default;
       this.#hlsCtor = Hls;
@@ -258,71 +260,7 @@ export class OcmeMediaEngine {
         return;
       }
 
-      const allowLocalDev = options.allowLocalDev === true;
-      const BaseLoader = Hls.DefaultConfig.loader;
-      class SsrfGuardedLoader extends BaseLoader {
-        override load(
-          context: Parameters<InstanceType<typeof BaseLoader>['load']>[0],
-          config: Parameters<InstanceType<typeof BaseLoader>['load']>[1],
-          callbacks: Parameters<InstanceType<typeof BaseLoader>['load']>[2]
-        ) {
-          if (!normalizeHttpsUrl(context.url, { allowLocalDev })) {
-            callbacks.onError(
-              { code: 403, text: 'Blocked unsafe HLS sub-resource URL' },
-              context,
-              null,
-              this.stats
-            );
-            return;
-          }
-          const wrappedCallbacks: typeof callbacks = {
-            ...callbacks,
-            onSuccess: (response, stats, ctx, networkDetails) => {
-              const finalUrl = response.url || ctx.url;
-              if (finalUrl && !normalizeHttpsUrl(finalUrl, { allowLocalDev })) {
-                callbacks.onError(
-                  { code: 403, text: 'Blocked unsafe redirected HLS URL' },
-                  ctx,
-                  networkDetails,
-                  stats
-                );
-                return;
-              }
-              callbacks.onSuccess(response, stats, ctx, networkDetails);
-            }
-          };
-          super.load(context, config, wrappedCallbacks);
-        }
-      }
-
-      // Only enable worker when same-origin workerPath is explicitly provided (zero blob: CSP error)
-      const useWorker = Boolean(
-        options.workerPath &&
-          (options.workerPath.startsWith('/') ||
-            normalizeHttpsUrl(options.workerPath, { allowLocalDev }))
-      );
-
-      const ov = options.hlsOverrides ?? {};
-      const hls = new Hls({
-        autoStartLoad: false,
-        enableWorker: useWorker,
-        ...(useWorker && options.workerPath ? { workerPath: options.workerPath } : {}),
-        lowLatencyMode: false,
-        liveDurationInfinity: options.isLive,
-        liveSyncDurationCount: ov.liveSyncDurationCount ?? 3,
-        liveMaxLatencyDurationCount: ov.liveMaxLatencyDurationCount ?? 10,
-        maxBufferLength: ov.maxBufferLength ?? 30,
-        maxMaxBufferLength: ov.maxMaxBufferLength ?? 60,
-        backBufferLength: ov.backBufferLength ?? 30,
-        capLevelToPlayerSize: ov.capLevelToPlayerSize ?? true,
-        abrEwmaDefaultEstimate: ov.abrEwmaDefaultEstimate ?? 2_500_000,
-        startFragPrefetch: true,
-        maxBufferHole: 0.5,
-        highBufferWatchdogPeriod: 1,
-        nudgeMaxRetry: 8,
-        loader: SsrfGuardedLoader
-      });
-
+      const hls = createHls(Hls, options);
       this.#hls = hls;
       hls.attachMedia(this.#media);
       hls.loadSource(safeUrl);

@@ -8,6 +8,7 @@
 
   // A broadcaster carries the user's mute choice into the next program.
   let muted = $state(true);
+  let route = $state(0);
   let program = $state(1);
   const config = $derived({
     ...DEFAULT_PLAYER_CONFIG_V1,
@@ -24,9 +25,12 @@
   });
 </script>
 
+{#key route}
 <OcmePlayer
+  pipContinuity
   bind:this={player}
   mode={hero ? 'hero-ambient' : 'cinema'}
+  managed={location.search === '?managed'}
   allowLocalDev
   {manifest}
   {config}
@@ -35,6 +39,10 @@
     if (muted !== state.muted) muted = state.muted;
   }}
 />
+{/key}
+{#if location.search === '?pip'}
+  <button onclick={() => route++}>Next page</button>
+{/if}
 <button onclick={() => program++}>Next program</button>
 {#if hero}
   <button

@@ -82,7 +82,7 @@ function parseKillSwitchWebvhDid(raw: string): { envBucket: string; kind: string
   return { envBucket, kind, canonicalId: rest.join(':') };
 }
 
-function isWorkDisabledByKillSwitch(contentDid: string, disabledWorks?: readonly string[]): boolean {
+export function isWorkDisabledByKillSwitch(contentDid: string, disabledWorks?: readonly string[]): boolean {
   const target = contentDid.trim();
   if (!target || !disabledWorks || disabledWorks.length === 0) return false;
   const parsedTarget = parseKillSwitchWebvhDid(target);
@@ -105,7 +105,7 @@ function isWorkDisabledByKillSwitch(contentDid: string, disabledWorks?: readonly
   return false;
 }
 
-export const OCME_PLAYER_VERSION = '0.3.2';
+export const OCME_PLAYER_VERSION = '0.4.1';
 
 export interface OcmeDirectStreamInput {
   hlsUrl: string;
@@ -226,17 +226,25 @@ export class OcmePlayerController {
   #bufferingStartedAtMs = 0;
   #rebufferCount = 0;
   #manifestGen = 0;
+  #bootstrapGen = 0;
+  #hostConfig = false;
   #userPaused = false;
+  #liveMuted: boolean | undefined;
+  #lastAudibleVolume = 1;
   #directStreamInput: OcmeDirectStreamInput | null = null;
   #directPrevChannel?: () => void;
   #directNextChannel?: () => void;
   #tvGuideBySlug: TvGuideBySlug = {};
   #onlineHandler = () => this.engine?.handleOnline();
-  #onEnterPip = () => {
-    this.#patch({ isInPip: true });
-  };
-  #onLeavePip = () => {
-    this.#patch({ isInPip: false });
+  #onEnterPip = () => this.setPipState(true);
+  #onLeavePip = () => this.setPipState(false);
+  #isNativePip(media: HTMLMediaElement): boolean {
+    const video = media as HTMLMediaElement & { webkitPresentationMode?: string };
+    return video.webkitPresentationMode === 'picture-in-picture' ||
+      (typeof document !== 'undefined' && document.pictureInPictureElement === media);
+  }
+  #onPresentationModeChange = () => {
+    if (this.#media) this.setPipState(this.#isNativePip(this.#media));
   };
   #visHandler = () => {
     if (typeof document !== 'undefined') {
@@ -280,8 +288,11 @@ export class OcmePlayerController {
         onAirPlayWirelessChange: (wireless) => {
           this.engine?.setAirPlaying(wireless);
         },
+        onBlockedRemote: () => this.#blockWirelessOutput(),
         onCafRemoteControl: (caf) => {
-          if (caf.connected) {
+          if (!caf.connected) {
+            this.#patch({ isPlaying: false });
+          } else {
             this.#patch({
               ...(typeof caf.isPaused === 'boolean' ? { isPlaying: !caf.isPaused } : {}),
               ...(typeof caf.currentTimeSec === 'number' ? { currentTimeSec: caf.currentTimeSec } : {})
@@ -399,14 +410,27 @@ export class OcmePlayerController {
     return docPip || stdPip || safariPip;
   }
 
+  #trackChange = () => {
+    const enabled = this.#captionTracks().some(t => t.mode === 'showing');
+    if (enabled !== this.#state.captionsEnabled) this.#patch({ captionsEnabled: enabled });
+  };
+
+  #captionTracks() {
+    return Array.from(this.#media?.textTracks ?? []).filter(t => t.kind === 'captions' || t.kind === 'subtitles');
+  }
+
   attachMedia(media: HTMLMediaElement): void {
     if (this.#media && this.#media !== media) {
+      this.#media.textTracks?.removeEventListener?.('change', this.#trackChange);
       this.#media.removeEventListener('enterpictureinpicture', this.#onEnterPip);
       this.#media.removeEventListener('leavepictureinpicture', this.#onLeavePip);
+      this.#media.removeEventListener('webkitpresentationmodechanged', this.#onPresentationModeChange);
     }
     this.#media = media;
+    media.textTracks?.addEventListener?.('change', this.#trackChange);
     this.engine?.dispose();
     this.engine = new OcmeMediaEngine(media, {
+      prepareOutput: () => this.#prepareOutput(),
       onPlaying: () => {
         this.#userPaused = false;
         this.#patch({ isPlaying: true, isBuffering: false, error: null });
@@ -423,6 +447,7 @@ export class OcmePlayerController {
         this.#startTelemetryHeartbeat();
       },
       onPaused: () => {
+        if (this.#remoteMgr.isCafConnected()) return;
         this.#userPaused = this.engine?.isUserPaused() ?? true;
         this.#patch({ isPlaying: false, isBuffering: false });
         this.#stopTelemetryHeartbeat();
@@ -440,6 +465,7 @@ export class OcmePlayerController {
         }
       },
       onTimeUpdate: (currentTimeSec, durationSec) => {
+        if (this.#remoteMgr.isCafConnected()) return;
         this.#patch({ currentTimeSec, durationSec });
         mediaCoordinator.updatePosition(this.instanceId);
       },
@@ -466,9 +492,9 @@ export class OcmePlayerController {
 
     media.addEventListener('enterpictureinpicture', this.#onEnterPip);
     media.addEventListener('leavepictureinpicture', this.#onLeavePip);
+    media.addEventListener('webkitpresentationmodechanged', this.#onPresentationModeChange);
     const pipSupported = this.#detectPipSupported(media);
-    const isInPip =
-      typeof document !== 'undefined' && document.pictureInPictureElement === media;
+    const isInPip = this.#isNativePip(media);
 
     this.#remoteMgr.bindMedia(media);
 
@@ -599,10 +625,20 @@ export class OcmePlayerController {
   }
 
   promptAirPlay(): void {
-    this.#remoteMgr.promptAirPlay();
+    if (!this.#state.error && !this.#state.config.killSwitch.global && this.#state.config.features.airplay && this.#state.manifest?.authStrategy === 'public')
+      this.#remoteMgr.promptAirPlay();
   }
 
   async promptRemotePlayback(): Promise<void> {
+    if (this.#remoteMgr.isCafConnected()) {
+      const at = this.#state.currentTimeSec;
+      this.#remoteMgr.stopCasting();
+      if (this.#state.seekable) this.seek(at);
+      this.play();
+      return;
+    }
+    if (!this.#state.config.features.cast || this.#state.manifest?.authStrategy !== 'public' ||
+        this.#state.config.killSwitch.global || this.#state.error) return;
     const src = this.#state.manifest?.sources[0];
     await this.#remoteMgr.promptRemotePlayback(
       src
@@ -640,12 +676,67 @@ export class OcmePlayerController {
     this.#patch({ locale });
   }
 
+  #blocked(channel?: string | null, did?: string, target: OcmeChannelV2 | null = null): boolean {
+    const k = this.#state.config.killSwitch;
+    const work = did && isWorkDisabledByKillSwitch(did, k.disabledWorks);
+    const disabled = [channel, target?.id, target?.publicOrigin].some(
+      key => key && k.disabledChannels?.includes(key)
+    );
+    if (!k.global && !work && !disabled) return false;
+    ++this.#manifestGen;
+    if (this.#nowPlayingTimer) clearInterval(this.#nowPlayingTimer);
+    this.#stopTelemetryHeartbeat();
+    this.#teardownAndStop({
+      activeChannel: target,
+      error: {
+        code: work ? 'ERR_WORK_DISABLED' : 'ERR_CHANNEL_DISABLED',
+        message: k.reason || (work ? 'Work unavailable' : 'Channel temporarily unavailable'),
+        fatal: true
+      }
+    });
+    return true;
+  }
+
+  #blockWirelessOutput(): void {
+    this.#teardownAndStop({
+      error: {
+        code: 'ERR_REMOTE_OUTPUT_RESTRICTED',
+        message: 'Disconnect the wireless display before playing this media.',
+        fatal: true
+      }
+    });
+  }
+
+  #prepareOutput(): boolean {
+    const { manifest, config, error } = this.#state;
+    const shareable = manifest?.authStrategy === 'public' && !error?.fatal &&
+      !config.killSwitch.global && (manifest.status === 'live' || manifest.status === 'vod');
+    const allowed = this.#remoteMgr.setPermissions(
+      shareable && config.features.airplay, shareable && config.features.cast
+    );
+    if (!allowed && !error?.fatal) this.#blockWirelessOutput();
+    return allowed;
+  }
+
+  /** Explicit host policy takes precedence over bootstrap defaults, including during refreshes. */
   setConfig(rawConfig: unknown): void {
+    this.#hostConfig = true;
+    this.#applyConfig(rawConfig);
+  }
+
+  #applyConfig(rawConfig: unknown): void {
     const config = parseOcmePlayerConfigV1(rawConfig, { allowLocalDev: this.#allowLocalDev });
     this.#telemetry.setEndpoint(config.telemetryEndpoint);
     this.#remoteMgr.setReceiverAppId(config.castReceiverAppId);
+    if (!config.features.cast) this.#remoteMgr.stopCasting();
     this.#patch({ config });
     this.syncWebMcp(config.features.webmcp);
+    const { manifest, activeChannel } = this.#state;
+    if (manifest || activeChannel) {
+      if (!this.#blocked(activeChannel?.slug ?? manifest?.slug, manifest?.provenance.contentDid, activeChannel)) {
+        this.#prepareOutput();
+      }
+    }
   }
 
   setSkin(skinOrId: string | OcmeSkinV2): void {
@@ -674,10 +765,15 @@ export class OcmePlayerController {
     initialSlug?: string
   ): Promise<OcmeChannelV2[]> {
     const startGen = this.#manifestGen;
-    if (initialSlug) this.#preferredSlug = initialSlug;
-    const res = await fetchBootstrap(bootstrapUrl, { allowLocalDev: this.#allowLocalDev });
-    if (!res) return this.#state.channels;
-    this.setConfig(res.config);
+    const request = ++this.#bootstrapGen;
+    // A newer directory, media selection or disconnect owns this session now.
+    const stale = () => request !== this.#bootstrapGen || startGen !== this.#manifestGen;
+    const res = await fetchBootstrap(bootstrapUrl, { allowLocalDev: this.#allowLocalDev }).catch(error => {
+      if (!stale()) throw error;
+    });
+    if (!res || stale()) return this.#state.channels;
+    this.#preferredSlug = initialSlug;
+    if (!this.#hostConfig) this.#applyConfig(res.config);
     this.setChannels(res.channels);
     this.#tvGuideBySlug = res.tvGuideBySlug as TvGuideBySlug;
     // Defer tuning/HLS fetch when mini-dock starts collapsed (zero background HLS churn until expanded)
@@ -721,6 +817,8 @@ export class OcmePlayerController {
   }
 
   #teardownAndStop(extraPatch: Partial<OcmePlayerState> = {}): void {
+    this.#remoteMgr.stopCasting();
+    this.#remoteMgr.setPermissions(false, false);
     this.engine?.teardownPlayback();
     this.#evaluateSponsorCue(null, []);
     this.#patch({ isPlaying: false, isBuffering: false, ...extraPatch });
@@ -745,20 +843,7 @@ export class OcmePlayerController {
       return;
     }
 
-    if (
-      this.#state.config.killSwitch.global ||
-      (target.slug !== null && this.#state.config.killSwitch.disabledChannels?.includes(target.slug))
-    ) {
-      this.#teardownAndStop({
-        activeChannel: target,
-        error: {
-          code: 'ERR_CHANNEL_DISABLED',
-          message: this.#state.config.killSwitch.reason || 'Channel temporarily unavailable',
-          fatal: true
-        }
-      });
-      return;
-    }
+    if (this.#blocked(target.slug, undefined, target)) return;
 
     // Synchronously clear provenance + trigger 2.2s Zap OSD before switching stream
     const guide = target.slug ? this.#tvGuideBySlug[target.slug] : undefined;
@@ -830,6 +915,18 @@ export class OcmePlayerController {
     return { safePoster, safeArtworkUrl, safeArtwork };
   }
 
+  // Startup policy and direct stream defaults apply until the listener chooses
+  // sound. Keep that choice on this controller only, across live retunes.
+  #initialMute(isLive: boolean, initial?: boolean): boolean {
+    if (!isLive) this.#liveMuted = undefined;
+    if (isLive && this.#state.autoplayBlocked) return true;
+    return this.#liveMuted ?? initial ?? (
+      this.#state.muted ||
+      this.#state.config.autoplayPolicy === 'muted-autoplay' ||
+      this.#state.mode === 'hero-ambient'
+    );
+  }
+
   async loadDirectStream(input: OcmeDirectStreamInput): Promise<void> {
     this.#manifestGen++;
     if (this.#nowPlayingTimer) {
@@ -841,6 +938,7 @@ export class OcmePlayerController {
     this.#directPrevChannel = input.onPrevChannel;
     this.#directNextChannel = input.onNextChannel;
 
+    if (this.#blocked(input.channelId)) return;
     const safeUrl = normalizeHttpsUrl(input.hlsUrl, { allowLocalDev: this.#allowLocalDev });
     if (!safeUrl) {
       this.#teardownAndStop({
@@ -879,12 +977,8 @@ export class OcmePlayerController {
       }
     };
 
-    const autoplay = input.autoplay ?? this.#state.config.autoplayPolicy !== 'user-gesture';
-    const muted =
-      input.muted ??
-      (this.#state.muted ||
-        this.#state.config.autoplayPolicy === 'muted-autoplay' ||
-        this.#state.mode === 'hero-ambient');
+    const autoplay = input.autoplay !== false && this.#state.config.autoplayPolicy !== 'user-gesture';
+    const muted = this.#initialMute(isLive, input.muted);
 
     this.#evaluateSponsorCue(null, []);
     this.#patch({
@@ -903,6 +997,7 @@ export class OcmePlayerController {
 
     if (!this.engine) return;
 
+    this.#remoteMgr.stopCasting();
     await this.engine.load({
       url: safeUrl,
       type: 'hls',
@@ -994,22 +1089,8 @@ export class OcmePlayerController {
       return;
     }
 
-    if (
-      manifest.provenance.contentDid &&
-      isWorkDisabledByKillSwitch(
-        manifest.provenance.contentDid,
-        this.#state.config.killSwitch.disabledWorks
-      )
-    ) {
-      this.#teardownAndStop({
-        ...(!options?.fromChannel ? { activeChannel: null } : {}),
-        manifest,
-        error: {
-          code: 'ERR_WORK_DISABLED',
-          message: this.#state.config.killSwitch.reason || 'Work unavailable',
-          fatal: true
-        }
-      });
+    if (this.#blocked(options?.fromChannel?.slug ?? manifest.slug, manifest.provenance.contentDid, options?.fromChannel)) {
+      this.#patch({ manifest });
       return;
     }
 
@@ -1032,10 +1113,7 @@ export class OcmePlayerController {
     const isLive = manifest.kind === 'live-channel';
     const seekable = !isLive && manifest.status === 'vod';
     const autoplay = this.#state.config.autoplayPolicy !== 'user-gesture';
-    const muted =
-      this.#state.muted ||
-      this.#state.config.autoplayPolicy === 'muted-autoplay' ||
-      this.#state.mode === 'hero-ambient';
+    const muted = this.#initialMute(isLive);
 
     this.#evaluateSponsorCue(null, []);
     this.#patch({
@@ -1055,6 +1133,7 @@ export class OcmePlayerController {
 
     if (!this.engine) return;
 
+    this.#remoteMgr.stopCasting();
     await this.engine.load({
       url: primary.url,
       type: primary.type,
@@ -1151,6 +1230,7 @@ export class OcmePlayerController {
   }
 
   play(): void {
+    if (this.#state.config.killSwitch.global || this.#state.error?.code.endsWith('_DISABLED')) return;
     this.#userPaused = false;
     if (this.#remoteMgr.isCafConnected()) {
       if (!this.#state.isPlaying) this.#remoteMgr.toggleCafPlayPause();
@@ -1159,8 +1239,9 @@ export class OcmePlayerController {
     if (!this.#media) return;
     this.engine?.prepareResume();
     if (!this.#media.muted) mediaCoordinator.claimActive(this.instanceId);
+    const generation = this.#manifestGen;
     void this.#media.play().catch((err: unknown) => {
-      if (isAbortError(err)) return;
+      if (generation !== this.#manifestGen || isAbortError(err)) return;
       const name = (err as { name?: string } | null)?.name;
       if (name === 'NotAllowedError') {
         if (this.#media) this.#media.muted = true;
@@ -1195,12 +1276,9 @@ export class OcmePlayerController {
   }
 
   setMuted(muted: boolean): void {
-    if (this.#media) this.#media.muted = muted;
-    this.#patch({ muted, autoplayBlocked: muted ? this.#state.autoplayBlocked : false });
-    this.#syncWakeLock();
-    if (!muted && this.#state.isPlaying) {
-      mediaCoordinator.claimActive(this.instanceId);
-    }
+    if (this.#remoteMgr.isCafConnected()) return;
+    const volume = !muted && this.#state.volume === 0 ? this.#lastAudibleVolume : this.#state.volume;
+    this.#applySound(muted, volume);
   }
 
   toggleMute(): void {
@@ -1208,13 +1286,22 @@ export class OcmePlayerController {
   }
 
   setVolume(volume: number): void {
+    if (this.#remoteMgr.isCafConnected()) return;
+    if (!Number.isFinite(volume)) return;
     const v = Math.max(0, Math.min(1, volume));
+    this.#applySound(v === 0, v);
+  }
+
+  #applySound(muted: boolean, volume: number): void {
+    if (this.#state.isLive) this.#liveMuted = muted;
+    if (volume > 0) this.#lastAudibleVolume = volume;
     if (this.#media) {
-      this.#media.volume = v;
-      if (v > 0 && this.#media.muted) this.#media.muted = false;
+      if (this.#media.volume !== volume) this.#media.volume = volume;
+      this.#media.muted = muted;
     }
-    this.#patch({ volume: v, muted: v === 0 ? true : false, autoplayBlocked: false });
+    this.#patch({ volume, muted, autoplayBlocked: muted && this.#state.autoplayBlocked });
     this.#syncWakeLock();
+    if (!muted && this.#state.isPlaying) mediaCoordinator.claimActive(this.instanceId);
   }
 
   seek(timeSec: number): void {
@@ -1251,15 +1338,11 @@ export class OcmePlayerController {
   }
 
   setCaptions(enabled: boolean): void {
-    if (this.#media) {
-      for (let i = 0; i < this.#media.textTracks.length; i++) {
-        const tr = this.#media.textTracks[i];
-        if (tr && (tr.kind === 'captions' || tr.kind === 'subtitles')) {
-          tr.mode = enabled ? 'showing' : 'disabled';
-        }
-      }
-    }
-    this.#patch({ captionsEnabled: enabled });
+    const tracks = this.#captionTracks();
+    const selected = tracks.find(t => t.mode === 'showing') ??
+      tracks.find(t => t.language === this.#state.locale) ?? tracks[0];
+    for (const track of tracks) track.mode = enabled && track === selected ? 'showing' : 'disabled';
+    this.#trackChange();
   }
 
   setShortcutsEnabled(enabled: boolean): void {
@@ -1267,14 +1350,14 @@ export class OcmePlayerController {
   }
 
   async nextChannel(): Promise<void> {
-    if (this.#state.channels.length === 0) return;
+    if (!this.#state.config.features.channelSwitcher || this.#state.channels.length === 0) return;
     const idx = this.#state.channels.findIndex((c) => c.id === this.#state.activeChannel?.id);
     const next = this.#state.channels[(idx + 1) % this.#state.channels.length]!;
     await this.tuneChannel(next.slug ?? next.channelNumber);
   }
 
   async prevChannel(): Promise<void> {
-    if (this.#state.channels.length === 0) return;
+    if (!this.#state.config.features.channelSwitcher || this.#state.channels.length === 0) return;
     const idx = this.#state.channels.findIndex((c) => c.id === this.#state.activeChannel?.id);
     const prev =
       this.#state.channels[(idx - 1 + this.#state.channels.length) % this.#state.channels.length]!;
@@ -1363,12 +1446,16 @@ export class OcmePlayerController {
   }
 
   dispose(): void {
+    // Invalidate pending tunes and bootstrap reads before they can restart polling.
+    ++this.#manifestGen;
     if (this.#zapTimer) clearTimeout(this.#zapTimer);
     if (this.#nowPlayingTimer) clearInterval(this.#nowPlayingTimer);
     this.#stopTelemetryHeartbeat();
     if (this.#media) {
+      this.#media.textTracks?.removeEventListener?.('change', this.#trackChange);
       this.#media.removeEventListener('enterpictureinpicture', this.#onEnterPip);
       this.#media.removeEventListener('leavepictureinpicture', this.#onLeavePip);
+      this.#media.removeEventListener('webkitpresentationmodechanged', this.#onPresentationModeChange);
     }
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', this.#onlineHandler);

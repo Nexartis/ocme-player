@@ -1,6 +1,6 @@
 {
   "name": "@ocme/player-svelte",
-  "version": "0.3.4",
+  "version": "0.4.1",
   "description": "SSR-safe Svelte 5 wrapper for <ocme-player> and <OcmeMiniPlayer>",
   "license": "MIT",
   "type": "module",
@@ -17,7 +17,7 @@
     }
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "tsc -p tsconfig.json && node scripts/build.mjs",
     "check": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

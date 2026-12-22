@@ -15,7 +15,9 @@
     collapsed = true,
     dismissable = false,
     dismissed = false,
-    skin = 'ocme-liquid-glass',
+    skin,
+    managed = false,
+    pipContinuity,
     heroSentinelSelector,
     channels,
     config,
@@ -37,6 +39,8 @@
     dismissable?: boolean;
     dismissed?: boolean;
     skin?: string | OcmeSkinV2;
+    managed?: boolean;
+    pipContinuity?: boolean;
     heroSentinelSelector?: string;
     channels?: OcmeChannelV2[];
     config?: OcmePlayerConfigV1;
@@ -74,6 +78,8 @@
   {dismissed}
   {bootstrapUrl}
   {channel}
+  {managed}
+  {pipContinuity}
   {skin}
   {channels}
   {config}
