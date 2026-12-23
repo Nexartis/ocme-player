@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import OcmePlayer from './OcmePlayer.svelte';
+  import type { PlayerAudienceOptions } from './audience.js';
   import type { OcmePlayerState } from '@ocme/player-core';
   import type {
     OcmeChannelV2,
@@ -17,6 +18,7 @@
     dismissed = false,
     skin,
     managed = false,
+    audience,
     pipContinuity,
     heroSentinelSelector,
     channels,
@@ -40,6 +42,7 @@
     dismissed?: boolean;
     skin?: string | OcmeSkinV2;
     managed?: boolean;
+    audience?: PlayerAudienceOptions;
     pipContinuity?: boolean;
     heroSentinelSelector?: string;
     channels?: OcmeChannelV2[];
@@ -79,6 +82,7 @@
   {bootstrapUrl}
   {channel}
   {managed}
+  {audience}
   {pipContinuity}
   {skin}
   {channels}

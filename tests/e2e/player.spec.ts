@@ -759,3 +759,59 @@ test('A public source recovers after a verified release without reloading the pa
   await player.evaluate((el:any) => {el.config = {schemaVersion:1,killSwitch:{global:false}};});
   await expect(video).toHaveJSProperty('paused', false);
 });
+
+test('intentional live viewing and an equivalent host refresh count one start', async ({ page }) => {
+  const reports: { event: string; surface: string; mode: string }[] = [];
+  await page.route('https://station.example/**', async route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    const headers = {
+      'Access-Control-Allow-Origin': 'http://127.0.0.1:4173',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'content-type'
+    };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (path === '/api/telemetry/viewer' && req.method() === 'POST') {
+      reports.push(req.postDataJSON());
+      return route.fulfill({ status: 202, headers });
+    }
+    const file = path.split('/').pop() ?? '';
+    if (!/^(?:master\.m3u8|playlist\.m3u8|seg_\d+\.ts)$/.test(file)) return route.abort();
+    return route.fulfill({
+      path: 'tests/fixtures/generated/modeb/' + file,
+      contentType: file.endsWith('.ts') ? 'video/mp2t' : 'application/vnd.apple.mpegurl',
+      headers
+    });
+  });
+  await page.goto('/svelte-harness?audience');
+  const player = page.locator('ocme-player');
+  await expect(page.locator('body')).toHaveAttribute('data-bound', 'true');
+  await player.evaluate(el => {
+    const origin = 'https://station.example';
+    const stream = origin + '/api/hls/channel/master.m3u8';
+    const node = el as HTMLElement & { channels: unknown[]; tuneChannel(slug: string): void };
+    node.channels = [{
+      id: 'fixture', name: 'Station', shortName: 'S', slug: 'fixture', tagline: '',
+      channelNumber: 1, displayNumber: 'CH 01', sortOrder: 1, directoryVisibility: 'public',
+      url: origin, publicOrigin: origin, broadcasterDid: '', hlsUrl: stream, hlsMasterUrl: stream,
+      nowPlayingUrl: origin + '/now', tvGuideUrl: origin + '/guide', isFeatured: false,
+      featuredRank: null, featuredBadge: null, branding: {}, version: 1
+    }];
+    node.tuneChannel('fixture');
+  });
+  await page.waitForFunction(() => {
+    const v = document.querySelector('ocme-player')?.shadowRoot?.querySelector('video');
+    return v && v.currentTime > 0 && !v.paused;
+  }, null, { timeout: 12000 });
+  expect(reports).toHaveLength(0);
+  await player.hover();
+  await player.locator('[data-act="mute"]:visible').first().click({timeout: 3000});
+  await expect.poll(() => reports.length, {timeout: 3500}).toBe(1);
+  await page.getByText('Refresh settings').click();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+  await player.hover();
+  await player.locator('[data-act="mute"]:visible').first().click({timeout: 3000});
+  await expect(page.locator('body')).toHaveAttribute('data-bound', 'true');
+  expect(reports).toHaveLength(1);
+  expect(reports[0]).toMatchObject({event: 'start', surface: 'hero_watch', mode: 'live'});
+});

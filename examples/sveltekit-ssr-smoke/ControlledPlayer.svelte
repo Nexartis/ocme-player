@@ -4,6 +4,12 @@
 
   let { reportReady } = $props();
   let player = $state();
+  const reporting = location.search === '?audience';
+  let revision = $state(0);
+  const audience = $derived.by(() => {
+    void revision;
+    return reporting ? { surface: 'hero_watch', stationOrigins: ['https://station.example'] } : undefined;
+  });
   const hero = location.search === '?hero';
 
   // A broadcaster carries the user's mute choice into the next program.
@@ -32,7 +38,8 @@
   mode={hero ? 'hero-ambient' : 'cinema'}
   managed={location.search === '?managed'}
   allowLocalDev
-  {manifest}
+  {audience}
+  manifest={reporting ? undefined : manifest}
   {config}
   onready={({ version }) => reportReady(player?.getElement(), version)}
   onstate={(state) => {
@@ -43,6 +50,7 @@
 {#if location.search === '?pip'}
   <button onclick={() => route++}>Next page</button>
 {/if}
+{#if reporting}<button onclick={() => revision++}>Refresh settings</button>{/if}
 <button onclick={() => program++}>Next program</button>
 {#if hero}
   <button
