@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { watchPolicy, applyPolicy } from './policy.js';
+  import { followAudience, type PlayerAudienceOptions } from './audience.js';
   import { exitPip, followPip, pipOwner, publicPipSource, watchPip } from './pip.js';
   import { DEFAULT_PLAYER_CONFIG_V1 } from '@ocme/player-schemas/runtime';
   import type { OcmePlayerState } from '@ocme/player-core';
@@ -20,6 +21,7 @@
     collapsed = false,
     skin,
     managed = false,
+    audience,
     pipContinuity,
     channel,
     bootstrapUrl,
@@ -49,6 +51,8 @@
     collapsed?: boolean;
     skin?: string | OcmeSkinV2;
     managed?: boolean;
+    /** Opt in to anonymous viewing reports for explicitly approved public live stations. */
+    audience?: PlayerAudienceOptions;
     /** Allow public playback across route changes. Defaults to the public live channel endpoint. */
     pipContinuity?: boolean;
     channel?: string;
@@ -96,6 +100,15 @@
       managed,
       local: config ?? DEFAULT_PLAYER_CONFIG_V1
     }))));
+  });
+
+  // Equivalent props across route changes must not start a new session.
+  const audienceKey = $derived(audience && Array.isArray(audience.stationOrigins)
+    ? JSON.stringify([audience.surface, [...new Set(audience.stationOrigins)].sort()])
+    : '');
+  $effect(() => {
+    const element = el;
+    if (element && audienceKey) return untrack(() => followAudience(element, audience));
   });
 
   $effect(() => {
