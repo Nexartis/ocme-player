@@ -66,6 +66,30 @@ interface CafWindow extends Window {
 }
 
 
+// Install one callback for pending players and preserve a host's existing hook.
+const pending = new Set<() => void>();
+let installed = false;
+export function whenCastReady(ready: () => void): () => void {
+  const win = window as Window & { cast?: { framework?: unknown }; __onGCastApiAvailable?: (ok: boolean) => void };
+  if (win.cast?.framework) { ready(); return () => {}; }
+  if (!installed) {
+    installed = true;
+    const previous = win.__onGCastApiAvailable;
+    const hook = (ok: boolean) => {
+      try { previous?.(ok); } catch { /* Isolate other hosts. */ }
+      if (ok) {
+        pending.forEach(fn => { try { fn(); } catch { /* Native playback stays active. */ } });
+        pending.clear();
+        installed = false;
+        if (win.__onGCastApiAvailable === hook) win.__onGCastApiAvailable = previous;
+      }
+    };
+    win.__onGCastApiAvailable = hook;
+  }
+  pending.add(ready);
+  return () => { pending.delete(ready); };
+}
+
 // The host chooses whether to load Google's sender SDK. A shared CastContext
 // describes the whole page, so only the initiating player may control its media.
 let owner: object | null = null;
@@ -122,7 +146,7 @@ export function bindCast(
     async load(desc: CastMediaDescriptor) {
       if (owner && !connected()) return false;
       const safeUrl = normalizeHttpsUrl(desc.url, { allowLocalDev });
-      if (!safeUrl) return false;
+      if (!safeUrl || /[?#]/.test(safeUrl)) return false;
       const request = ++generation;
       configure();
       await ctx.requestSession();
@@ -143,7 +167,7 @@ export function bindCast(
       const md = new api.GenericMediaMetadata();
       md.title = desc.title;
       md.subtitle = desc.subtitle || 'OCME Broadcast Network';
-      const safeArt = desc.artworkUrl
+      const safeArt = desc.artworkUrl && !/[?#]/.test(desc.artworkUrl)
         ? normalizeHttpsUrl(desc.artworkUrl, { allowLocalDev: allowLocalDev })
         : null;
       if (safeArt && cc.Image) md.images = [new cc.Image(safeArt)];

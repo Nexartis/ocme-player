@@ -105,7 +105,7 @@ export function isWorkDisabledByKillSwitch(contentDid: string, disabledWorks?: r
   return false;
 }
 
-export const OCME_PLAYER_VERSION = '0.4.1';
+export const OCME_PLAYER_VERSION = '0.4.2';
 
 export interface OcmeDirectStreamInput {
   hlsUrl: string;
@@ -187,6 +187,8 @@ export interface OcmePlayerState {
 }
 
 export interface OcmeControllerInit {
+  /** Keep the browser's own routing controls and skip the Google sender. */
+  nativeOnly?: boolean;
   mode?: PlayerSurfaceMode;
   collapsed?: boolean;
   locale?: OcmeLocale;
@@ -229,6 +231,7 @@ export class OcmePlayerController {
   #bootstrapGen = 0;
   #hostConfig = false;
   #userPaused = false;
+  #restoringPaused = false;
   #liveMuted: boolean | undefined;
   #lastAudibleVolume = 1;
   #directStreamInput: OcmeDirectStreamInput | null = null;
@@ -301,7 +304,7 @@ export class OcmePlayerController {
           }
         }
       },
-      { allowLocalDev: this.#allowLocalDev }
+      { allowLocalDev: this.#allowLocalDev, nativeOnly: init.nativeOnly }
     );
 
     const mode = init.mode ?? 'cinema';
@@ -731,11 +734,18 @@ export class OcmePlayerController {
     if (!config.features.cast) this.#remoteMgr.stopCasting();
     this.#patch({ config });
     this.syncWebMcp(config.features.webmcp);
-    const { manifest, activeChannel } = this.#state;
-    if (manifest || activeChannel) {
-      if (!this.#blocked(activeChannel?.slug ?? manifest?.slug, manifest?.provenance.contentDid, activeChannel)) {
-        this.#prepareOutput();
-      }
+    const { manifest, activeChannel, error, collapsed } = this.#state;
+    if (!manifest && !activeChannel) return;
+    if (this.#blocked(activeChannel?.slug ?? manifest?.slug, manifest?.provenance.contentDid, activeChannel)) return;
+    // Only re-enter the normal source validation path for the current policy stop.
+    // A dismissed dock or an explicitly paused program must stay quiet.
+    if (error?.code.endsWith('_DISABLED') && this.engine && manifest?.authStrategy === 'public') {
+      this.#restoringPaused = collapsed || this.#userPaused;
+      void this.retry();
+      if (this.#restoringPaused) this.pause();
+      this.#restoringPaused = false;
+    } else {
+      this.#prepareOutput();
     }
   }
 
@@ -843,8 +853,6 @@ export class OcmePlayerController {
       return;
     }
 
-    if (this.#blocked(target.slug, undefined, target)) return;
-
     // Synchronously clear provenance + trigger 2.2s Zap OSD before switching stream
     const guide = target.slug ? this.#tvGuideBySlug[target.slug] : undefined;
     const manifest = channelToManifest(target, guide);
@@ -877,7 +885,7 @@ export class OcmePlayerController {
 
     this.#patch({
       activeChannel: target,
-      collapsed: false,
+      collapsed: this.#restoringPaused && this.#state.collapsed,
       peekingChannel: null,
       peekingManifest: null,
       skin: updatedSkin,
@@ -938,7 +946,6 @@ export class OcmePlayerController {
     this.#directPrevChannel = input.onPrevChannel;
     this.#directNextChannel = input.onNextChannel;
 
-    if (this.#blocked(input.channelId)) return;
     const safeUrl = normalizeHttpsUrl(input.hlsUrl, { allowLocalDev: this.#allowLocalDev });
     if (!safeUrl) {
       this.#teardownAndStop({
@@ -977,6 +984,10 @@ export class OcmePlayerController {
       }
     };
 
+    if (this.#blocked(input.channelId)) {
+      this.#patch({ manifest });
+      return;
+    }
     const autoplay = input.autoplay !== false && this.#state.config.autoplayPolicy !== 'user-gesture';
     const muted = this.#initialMute(isLive, input.muted);
 
@@ -1002,7 +1013,7 @@ export class OcmePlayerController {
       url: safeUrl,
       type: 'hls',
       isLive,
-      autoplay,
+      autoplay: autoplay && !this.#restoringPaused,
       muted,
       workerPath: this.#workerPath,
       allowLocalDev: this.#allowLocalDev,
@@ -1139,7 +1150,7 @@ export class OcmePlayerController {
       type: primary.type,
       mimeType: primary.mimeType,
       isLive,
-      autoplay,
+      autoplay: autoplay && !this.#restoringPaused,
       muted,
       workerPath: this.#workerPath,
       allowLocalDev: this.#allowLocalDev,
@@ -1466,6 +1477,7 @@ export class OcmePlayerController {
     this.#webmcp.unregisterAll();
     mediaCoordinator.unregister(this.instanceId);
     this.engine?.dispose();
+    this.engine = null;
     this.#listeners.clear();
   }
 }

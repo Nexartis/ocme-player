@@ -173,8 +173,8 @@ describe('@ocme/player-core v0.3.0 playback hardening & direct-stream mode', () 
     vi.restoreAllMocks();
   });
 
-  it('exports OCME_PLAYER_VERSION 0.4.1', () => {
-    expect(OCME_PLAYER_VERSION).toBe('0.4.1');
+  it('exports OCME_PLAYER_VERSION 0.4.2', () => {
+    expect(OCME_PLAYER_VERSION).toBe('0.4.2');
   });
 
   it('exports the controller work gate for public audio receivers', () => {
@@ -195,6 +195,68 @@ describe('@ocme/player-core v0.3.0 playback hardening & direct-stream mode', () 
       isFeatured: false, featuredRank: null, featuredBadge: null, branding: {}, version: 2
     } as const;
     const stop = { schemaVersion: 1, killSwitch: { global: true }, features: { cast: false, airplay: false } };
+
+    const release = { schemaVersion: 1, killSwitch: { global: false } };
+
+    it('retains a blocked direct tune across overlapping stops and restores it just once', async () => {
+      const ctrl = new OcmePlayerController();
+      ctrl.attachMedia(createMockVideo() as unknown as HTMLMediaElement);
+      ctrl.setConfig(stop);
+      await ctrl.loadDirectStream({ channelId: 'station', channelName: 'Station', hlsUrl: channel.hlsUrl });
+      ctrl.setConfig({ killSwitch: { global: false, disabledChannels: ['station'] } });
+      expect(hlsInstances).toHaveLength(0);
+      ctrl.setConfig(release);
+      ctrl.setConfig(release);
+      await vi.waitFor(() => expect(hlsInstances).toHaveLength(1));
+      expect(ctrl.getState().error).toBeNull();
+      expect(ctrl.getState().manifest?.slug).toBe('station');
+      ctrl.dispose();
+    });
+
+    it('keeps a collapsed dock closed and quiet when the station returns', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json({})));
+      const ctrl = new OcmePlayerController({ mode: 'mini-dock', collapsed: false });
+      const media = createMockVideo();
+      ctrl.attachMedia(media as unknown as HTMLMediaElement);
+      ctrl.setChannels([{...channel}]);
+      await ctrl.tuneChannel(channel.slug);
+      ctrl.setConfig({killSwitch:{disabledChannels:[channel.publicOrigin]}});
+      ctrl.setCollapsed(true);
+      ctrl.setConfig(release);
+      expect(ctrl.getState().collapsed).toBe(true);
+      expect(ctrl.getState().isPlaying).toBe(false);
+      expect(ctrl.getState().error).toBeNull();
+      ctrl.dispose();
+    });
+
+    it('preserves explicit pause through work recovery, supersession and disposal', async () => {
+      const did = 'did:webvh:prod.ocmeregistry.com:content:track';
+      const ctrl = new OcmePlayerController();
+      const media = createMockVideo();
+      ctrl.attachMedia(media as unknown as HTMLMediaElement);
+      const work = {
+        schemaVersion: 1, kind: 'creator-work', authStrategy: 'public', status: 'vod',
+        title: 'Music', sources: [{url: 'https://cdn.example.com/track.mp4', type: 'mp4'}],
+        provenance: {contentDid: did, c2paVerificationState: 'none', creators: [], splitState: 'unallocated'}
+      };
+      await ctrl.loadManifest(work);
+      ctrl.pause();
+      media.play.mockClear();
+      ctrl.setConfig({killSwitch:{disabledWorks:[did]}});
+      expect(media.src).toBe('');
+      ctrl.setConfig(release);
+      expect(media.src).toBe(work.sources[0]!.url);
+      expect(media.play).not.toHaveBeenCalled();
+      ctrl.setConfig(stop);
+      await ctrl.loadManifest({...work, authStrategy:'cookie-session'});
+      ctrl.setConfig(release);
+      expect(media.src).toBe('');
+      ctrl.setConfig(stop);
+      await ctrl.loadManifest(work);
+      ctrl.dispose();
+      ctrl.setConfig(release);
+      expect(media.src).toBe('');
+    });
 
     it.each(['before', 'during'])('retains a stop applied %s a directory fetch that omits config', async (when) => {
       const fetch = vi.fn(async () => Response.json({ channels: [channel] }));

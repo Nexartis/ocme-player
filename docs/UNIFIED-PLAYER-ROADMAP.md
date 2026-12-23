@@ -1,6 +1,6 @@
 # One OCME player
 
-0.4.1 release · 22 December 2026
+0.4.2 release · 23 December 2026
 
 ## Viewer feedback from the production pilot
 
@@ -43,7 +43,13 @@ Use one controller for a playback session. Embed the custom element or its Svelt
 
 Pass a vetted skin object or a built-in ID. Omit the skin to inherit the switchboard default. The host owns its masthead, art, typography, share image, SEO and external schedule. Keep overlays out of that artwork and keep the playback controls in the SDK. Use OcmeMiniPlayer with a channel list, collapsed state and a restore path. A custom position can use the mini position, right, bottom and width variables. Do not place two audible players on the same page.
 
-Use managed only on a host serving the same-origin public policy route. The Svelte adapter waits for the first bounded policy attempt before delivering a manifest or readiness callback. Each page shares a 30 second refresh. The first unsuccessful read permits the existing site rules. A later outage preserves the last accepted policy. Stops combine with local restrictions. Recovery requires retuning or retrying. Enforcement at the origin remains necessary for rights restrictions. The SDK does not import arbitrary site CSS, set a telemetry destination from a poll, grant additional embed permissions or inject vendor scripts.
+Use managed only on a host serving the same-origin public policy route. The Svelte adapter waits for the first bounded policy attempt before delivering a manifest or readiness callback. Each page shares a 30 second refresh. The first unsuccessful read permits the existing site rules. A later outage preserves the last accepted policy. Stops combine with local restrictions. The same public source reloads through the normal validation path when its last stop clears. An explicit pause or collapsed dock stays quiet. Restricted sources require a new authorization decision. Enforcement at the origin remains necessary for rights restrictions. The SDK does not import arbitrary site CSS, set a telemetry destination from a poll, or grant additional embed permissions.
+
+### Google Cast and Apple TV
+
+On anonymous viewing pages, use the Svelte helpers `isCastPage` and `guardCastNavigation` to scope the head tag `<meta name="ocme-cast-sender" content="on-request">` and leave the sender document when entering a private route. Allow the three sender paths on `https://www.gstatic.com` in the script policy. These are `/cv/js/sender/`, `/cast/sdk/libs/sender/` and `/eureka/clank/`. An eligible viewer opens Options and chooses Enable Google Cast. No vendor script loads on hover. Select the receiver control when available. A browser without the framework retains native playback. Keep signed URLs and private previews out of public manifests. Use `nativeOnly` for a persistent audio bar.
+
+For the hardware check, unmute a playing public station, open the receiver picker, choose a dedicated Apple TV on Safari or a dedicated Cast receiver on Chrome, and verify picture and sound on the TV. Check live edge, captions, a cancelled prompt, a second player, return to the device and a VOD seek. Verify private content offers neither receiver. Record OS, browser, receiver model, site and result without account identifiers. Simulated receiver events alone cannot certify handoff.
 
 ### Release sequence
 
