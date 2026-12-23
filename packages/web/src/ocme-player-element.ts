@@ -21,6 +21,7 @@ import {
   normalizeHttpsUrl
 } from '@ocme/player-schemas/runtime';
 import type { PlayerSurfaceMode } from '@ocme/player-schemas/telemetry';
+import { canEnableSender, enableSender } from './google-cast.js';
 import { ICONS } from './icons.js';
 import { BASE_PLAYER_CSS, buildThemeCssText } from './styles.js';
 
@@ -566,6 +567,7 @@ export class OcmePlayerElement extends BaseHTMLElement {
               <details class="options">
                 <summary class="btn" aria-label="Player options">${ICONS.more}</summary>
                 <div class="options-list" part="menu">
+                  <button type="button" class="btn" data-act="enable-cast" aria-live="polite" hidden></button>
                   <button type="button" class="btn" data-act="fit">${ICONS.fit} Fit / Fill</button>
                   <button type="button" class="btn" data-act="provenance">${ICONS.shield} Credits &amp; rights</button>
                   <button type="button" class="btn" data-act="palette" hidden>${ICONS.command} Commands</button>
@@ -788,6 +790,11 @@ export class OcmePlayerElement extends BaseHTMLElement {
       );
       if (!target || !this.controller) return;
 
+      if (target.dataset.act === 'enable-cast') {
+        const state = this.controller.getState();
+        if (ev.isTrusted && canEnableSender(state)) enableSender(target as HTMLButtonElement, state.locale === 'es');
+        return;
+      }
       if (target.tagName === 'BUTTON' && this.menu.contains(target)) {
         this.menu.open = false;
         this.menu.querySelector('summary')?.focus();
@@ -1649,6 +1656,11 @@ export class OcmePlayerElement extends BaseHTMLElement {
     // Zero-dead-button AirPlay / Cast / Fullscreen / Feature gates
     const canSend = s.manifest?.authStrategy === 'public' && !s.error;
     const showAirPlay = canSend && s.airplayAvailable && s.config.features.airplay;
+    const sender = this.menu.querySelector<HTMLButtonElement>('[data-act="enable-cast"]')!;
+    sender.hidden = s.remoteAvailable || !canEnableSender(s);
+    if (!sender.hidden && !sender.textContent) {
+      sender.textContent = s.locale === 'es' ? 'Activar Google Cast' : 'Enable Google Cast';
+    }
     const showCast = canSend && !showAirPlay && s.remoteAvailable && s.config.features.cast;
     this.shadowRoot?.querySelectorAll<HTMLElement>('[data-act="airplay"]').forEach((btn) => {
       btn.hidden = !showAirPlay;

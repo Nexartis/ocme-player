@@ -1,27 +1,6 @@
 // SPDX-License-Identifier: MIT
 import type { bindCast } from './cast-sender.js';
 
-// Install one callback for pending players and preserve a host's existing hook.
-const pending = new Set<() => void>();
-let installed = false;
-function whenCastReady(ready: () => void) {
-  const win = window as Window & { cast?: { framework?: unknown }; __onGCastApiAvailable?: (ok: boolean) => void };
-  if (win.cast?.framework) return ready();
-  if (!installed) {
-    installed = true;
-    const previous = win.__onGCastApiAvailable;
-    win.__onGCastApiAvailable = ok => {
-      try { previous?.(ok); } finally {
-        if (ok) pending.forEach(fn => fn());
-        pending.clear();
-        installed = false;
-        win.__onGCastApiAvailable = previous;
-      }
-    };
-  }
-  pending.add(ready);
-}
-
 export type CastState = 'unavailable' | 'available' | 'connecting' | 'connected';
 export type RemoteTargetKind = 'none' | 'airplay' | 'remote-playback' | 'chromecast';
 
@@ -75,16 +54,21 @@ export class OcmeRemotePlaybackManager {
   #cafDeviceAvail = false;
   #disposed = false;
   #caf: ReturnType<typeof bindCast>;
+  #cancelCast?: () => void;
   #initCast = () => {
-    void import('./cast-sender.js').then(({ bindCast }) => {
-      if (this.#disposed || this.#caf) return;
-      this.#caf = bindCast(() => this.#receiverAppId, this.#allowLocalDev, this.#callbacks,
-        (available, active, device) => {
-          this.#cafDeviceAvail = available;
-          if (active) this.#update({ castState: 'connected', remoteTargetKind: 'chromecast', remoteDeviceName: device || 'Chromecast' });
-          else if (this.#snapshot.remoteTargetKind === 'chromecast') this.#remoteDisconnectHandler();
-          this.#syncRemoteAvail();
-        });
+    void import('./cast-sender.js').then(({ bindCast, whenCastReady }) => {
+      if (this.#disposed || this.#caf || !this.#castAllowed) return;
+      this.#cancelCast?.();
+      this.#cancelCast = whenCastReady(() => {
+        if (this.#disposed || this.#caf) return;
+        this.#caf = bindCast(() => this.#receiverAppId, this.#allowLocalDev, this.#callbacks,
+          (available, active, device) => {
+            this.#cafDeviceAvail = available;
+            if (active) this.#update({ castState: 'connected', remoteTargetKind: 'chromecast', remoteDeviceName: device || 'Chromecast' });
+            else if (this.#snapshot.remoteTargetKind === 'chromecast') this.#remoteDisconnectHandler();
+            this.#syncRemoteAvail();
+          });
+      });
     }).catch(() => { /* Native Remote Playback remains available. */ });
   };
 
@@ -186,8 +170,6 @@ export class OcmeRemotePlaybackManager {
       el.remote.addEventListener('connect', this.#remoteConnectHandler);
       el.remote.addEventListener('disconnect', this.#remoteDisconnectHandler);
     }
-
-    if (!this.#nativeOnly && typeof window !== 'undefined') whenCastReady(this.#initCast);
   }
 
   /** Browser pickers and wireless routing must obey the same policy as the SDK controls. */
@@ -197,6 +179,10 @@ export class OcmeRemotePlaybackManager {
     this.#airplayAllowed = airplay;
     this.#castAllowed = cast;
     if (!el) return true;
+    if (changed) {
+      this.#cancelCast?.();
+      if (cast && !this.#nativeOnly && !this.#hasAirPlay && typeof window !== 'undefined') this.#initCast();
+    }
     const native = this.#hasAirPlay ? airplay : cast;
     if (native) el.removeAttribute('disableremoteplayback');
     else el.setAttribute('disableremoteplayback', '');
@@ -317,7 +303,7 @@ export class OcmeRemotePlaybackManager {
 
   dispose(): void {
     this.#disposed = true;
-    pending.delete(this.#initCast);
+    this.#cancelCast?.();
     this.#caf?.dispose();
     this.#cleanupMedia();
   }

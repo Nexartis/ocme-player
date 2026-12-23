@@ -1,10 +1,10 @@
 # OCME Portable Player (`Nexartis/ocme-player`)
 
-> [**Interactive Showcase**](https://nexartis.github.io/ocme-player/) · [**GitHub Repository**](https://github.com/Nexartis/ocme-player) · **MIT License (`v0.4.1`)**
+> [**Interactive Showcase**](https://nexartis.github.io/ocme-player/) · [**GitHub Repository**](https://github.com/Nexartis/ocme-player) · **MIT License (`v0.4.2`)**
 
 MIT-licensed, cross-platform portable player SDK, Liquid Glass Web Component (`<ocme-player>`), Svelte 5 adapter (`@ocme/player-svelte`), origin-pinned iframe SDK (`@ocme/player-embed-sdk`), canonical schemas (`@ocme/player-schemas`), and cookieless Cloudflare embed edge (`apps/embed-edge`) for the **Open Commercial Media Ecosystem (OCME)**.
 
-[Cinema controls, site branding and the 0.4.1 migration roadmap](docs/UNIFIED-PLAYER-ROADMAP.md)
+[Cinema controls, site branding and the 0.4.2 migration roadmap](docs/UNIFIED-PLAYER-ROADMAP.md)
 
 ## Packages
 

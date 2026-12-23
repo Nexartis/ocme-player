@@ -19,7 +19,20 @@ async function refresh() {
     const data = await response.json();
     if (current.signal.aborted || data?.schemaVersion !== 1 ||
         typeof data.killSwitch?.global !== 'boolean') return;
-    previous = parseOcmePlayerConfigV1(data);
+    // An incomplete or malformed stop list must not silently release a known stop.
+    const parsed = parseOcmePlayerConfigV1(data);
+    for (const key of ['disabledChannels', 'disabledWorks'] as const) {
+      const list: unknown = data.killSwitch[key];
+      if (list === undefined && !previous?.killSwitch[key]?.length && !previous?.killSwitch.global) continue;
+      if (!Array.isArray(list) || list.length !== parsed.killSwitch[key]?.length ||
+          list.some((value, index) => value !== parsed.killSwitch[key]?.[index])) return;
+    }
+    if (previous) {
+      for (const feature of ['channelSwitcher', 'pip', 'airplay', 'cast', 'provenanceDrawer', 'statsHud', 'commandPalette'] as const) {
+        if (!previous.features[feature] && typeof data.features?.[feature] !== 'boolean') return;
+      }
+    }
+    previous = parsed;
     for (const notify of watchers) notify(previous);
   } catch {
     // Preserve a known stop during a policy outage.
@@ -61,6 +74,8 @@ export function applyPolicy(local: OcmePlayerConfigV1, remote: OcmePlayerConfigV
   }
   const stop = local.killSwitch;
   const fleet = remote.killSwitch;
+  const disabledChannels = [...new Set([...(stop.disabledChannels ?? []), ...(fleet.disabledChannels ?? [])])];
+  const disabledWorks = [...new Set([...(stop.disabledWorks ?? []), ...(fleet.disabledWorks ?? [])])];
   const autoplayPolicy = [local.autoplayPolicy, remote.autoplayPolicy];
   return {
     ...local, features,
@@ -69,10 +84,10 @@ export function applyPolicy(local: OcmePlayerConfigV1, remote: OcmePlayerConfigV
     defaultSkinId: remote.defaultSkinId,
     killSwitch: {
       ...stop,
-      global: stop.global || fleet.global,
+      global: stop.global || fleet.global || disabledChannels.length > 1000 || disabledWorks.length > 256,
       reason: stop.reason || fleet.reason,
-      disabledChannels: [...new Set([...(stop.disabledChannels ?? []), ...(fleet.disabledChannels ?? [])])],
-      disabledWorks: [...new Set([...(stop.disabledWorks ?? []), ...(fleet.disabledWorks ?? [])])]
+      disabledChannels,
+      disabledWorks
     }
   };
 }

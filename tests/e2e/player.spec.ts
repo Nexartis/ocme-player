@@ -547,6 +547,8 @@ test('The mini player, browser view and fullscreen keep one decoder and guide', 
   await page.goto('/test-harness');
   const player = page.locator('#p1');
   await expect(player.locator('.hud [data-act="guide"]')).toBeVisible();
+  // The directory arrives before the async HLS loader attaches the first source.
+  await expect.poll(() => player.locator('video').evaluate(v => v.readyState)).toBeGreaterThan(0);
   await player.evaluate((el) => {
     el.setAttribute('mode', 'mini-dock');
     const media = el.shadowRoot!.querySelector('video')!;
@@ -710,4 +712,50 @@ test('PiP keeps the original video through route replacement and releases it on 
   await expect(page.locator('[data-ocme-pip-host]')).toHaveCount(0);
   await expect.poll(() => original!.evaluate(el => el.isConnected)).toBe(false);
   await expect(page.locator('ocme-player video')).toHaveJSProperty('paused', false);
+});
+
+test('Sender is host gated, loads once on a trusted click and survives a blocked CDN', async ({ page }) => {
+  let attempts = 0;
+  await page.route('https://www.gstatic.com/**', r => {
+    if (r.request().url().endsWith('/cv/js/sender/v1/cast_sender.js?loadCastFramework=1')) attempts++;
+    return r.abort();
+  });
+  await page.goto('/svelte-harness');
+  const player = page.locator('ocme-player');
+  await expect(player.locator('video')).toHaveJSProperty('paused', false);
+  const enable = player.locator('[data-act="enable-cast"]');
+  await player.hover();
+  await player.locator('details.options summary').click();
+  await expect(enable).toBeHidden();
+  await page.evaluate(() => {
+    const meta = document.createElement('meta');
+    meta.name = 'ocme-cast-sender';
+    meta.content = 'on-request';
+    document.head.append(meta);
+    const player = document.querySelector('ocme-player') as any;
+    player.config = {features:{cast:true}};
+    // The initial fixture carries a per-program query string. Use a plain public URL.
+    player.manifest = { ...player.getPlaybackState().manifest,
+      sources: [{url: location.origin + '/fixtures/vod.mp4', type:'mp4'}] };
+  });
+  await expect(enable).toBeVisible();
+  await enable.evaluate(el => (el as HTMLButtonElement).click());
+  expect(attempts).toBe(0);
+  await enable.click();
+  await expect(enable).toHaveText('Retry Google Cast');
+  expect(attempts).toBe(1);
+  await expect(player.locator('video')).toHaveJSProperty('paused', false);
+  await player.evaluate((el:any) => {el.config = {features:{cast:false}};});
+  await expect(enable).toBeHidden();
+});
+
+test('A public source recovers after a verified release without reloading the page', async ({ page }) => {
+  await page.goto('/svelte-harness');
+  const player = page.locator('ocme-player');
+  const video = player.locator('video');
+  await expect(video).toHaveJSProperty('paused', false);
+  await player.evaluate((el:any) => {el.config = {schemaVersion:1,killSwitch:{global:true}};});
+  await expect(video).toHaveJSProperty('paused', true);
+  await player.evaluate((el:any) => {el.config = {schemaVersion:1,killSwitch:{global:false}};});
+  await expect(video).toHaveJSProperty('paused', false);
 });

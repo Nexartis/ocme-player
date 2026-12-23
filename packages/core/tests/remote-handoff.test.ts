@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { afterEach, expect, it, vi } from 'vitest';
-import { bindCast } from '../src/cast-sender.js';
+import { bindCast, whenCastReady } from '../src/cast-sender.js';
 import { OcmeRemotePlaybackManager } from '../src/remote-playback.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -89,6 +89,7 @@ it('loads public media only on request, resumes VOD, starts live at edge and iso
   const other = bindCast(() => '12345678', false, callbacks, vi.fn())!;
   const vod = { url: 'https://media.example.org/a.mp4', title: 'Test', isLive: false, type: 'mp4' as const, currentTimeSec: 48 };
   expect(await first.load({ ...vod, url: 'http://media.example.org/a.mp4' })).toBe(false);
+  expect(await first.load({ ...vod, url: vod.url + '?signature=private' })).toBe(false);
   expect(ctx.requestSession).not.toHaveBeenCalled();
   expect(await first.load(vod)).toBe(true);
   expect(receiver.loadMedia.mock.calls[0][0]).toMatchObject({ currentTime: 48, media: { streamType: 'BUFFERED' } });
@@ -104,4 +105,20 @@ it('loads public media only on request, resumes VOD, starts live at edge and iso
   first.dispose();
   other.dispose();
   expect(ctx.removeEventListener).toHaveBeenCalledTimes(2);
+});
+
+it('preserves the host callback and ignores withdrawn senders when the framework arrives late', () => {
+  const host = vi.fn(), active = vi.fn(), stale = vi.fn();
+  const win = { __onGCastApiAvailable: host };
+  vi.stubGlobal('window', win);
+  const dispose = whenCastReady(stale);
+  whenCastReady(active);
+  dispose();
+  win.__onGCastApiAvailable(false);
+  expect(active).not.toHaveBeenCalled();
+  win.__onGCastApiAvailable(true);
+  expect(active).toHaveBeenCalledOnce();
+  expect(stale).not.toHaveBeenCalled();
+  expect(host).toHaveBeenCalledTimes(2);
+  expect(win.__onGCastApiAvailable).toBe(host);
 });
