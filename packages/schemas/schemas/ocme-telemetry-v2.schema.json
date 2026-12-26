@@ -1,0 +1,809 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "number",
+      "const": 2
+    },
+    "environment": {
+      "type": "string",
+      "enum": [
+        "dev",
+        "prod"
+      ]
+    },
+    "stream": {
+      "type": "string",
+      "enum": [
+        "audience",
+        "test"
+      ]
+    },
+    "siteId": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+    },
+    "deploymentId": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+    },
+    "appBuild": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+    },
+    "sourceRevision": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+    },
+    "eventId": {
+      "type": "string",
+      "allOf": [
+        {
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
+        },
+        {
+          "pattern": "^[0-9a-f-]+$"
+        }
+      ]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "receivedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+    },
+    "consent": {
+      "type": "string",
+      "enum": [
+        "granted",
+        "service"
+      ]
+    },
+    "measurement": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "owner": {
+              "type": "string",
+              "const": "host"
+            },
+            "route": {
+              "type": "string",
+              "enum": [
+                "home",
+                "explore",
+                "search",
+                "guide",
+                "feed",
+                "channel",
+                "work",
+                "embed",
+                "preview",
+                "show",
+                "release",
+                "public-world",
+                "information",
+                "native"
+              ]
+            },
+            "surface": {
+              "type": "string",
+              "enum": [
+                "page",
+                "guide",
+                "placement"
+              ]
+            },
+            "navigationId": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
+                },
+                {
+                  "pattern": "^[0-9a-f-]+$"
+                }
+              ]
+            },
+            "action": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "entry",
+                        "page-view",
+                        "exit",
+                        "page-error"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "impression",
+                        "cta",
+                        "referral"
+                      ]
+                    },
+                    "placement": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "placement"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "tune"
+                    },
+                    "intent": {
+                      "type": "string",
+                      "enum": [
+                        "deliberate",
+                        "ambient",
+                        "preview"
+                      ]
+                    },
+                    "target": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "channel"
+                            },
+                            "id": {
+                              "type": "string",
+                              "pattern": "^channel-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "work"
+                            },
+                            "id": {
+                              "type": "string",
+                              "maxLength": 512,
+                              "pattern": "^did:webvh:Qm[1-9A-HJ-NP-Za-km-z]{44}:(?:dev|did)\\.ocmeregistry\\.com:content:[A-Za-z0-9-]+$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "attemptId": {
+                      "type": "string",
+                      "allOf": [
+                        {
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
+                        },
+                        {
+                          "pattern": "^[0-9a-f-]+$"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "intent",
+                    "target",
+                    "attemptId"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "web-vitals"
+                    },
+                    "lcpMs": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 120000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "inpMs": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 120000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "clsThousandths": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 100000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "lcpMs",
+                    "inpMs",
+                    "clsThousandths"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "owner",
+            "route",
+            "surface",
+            "navigationId",
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "owner": {
+              "type": "string",
+              "const": "player"
+            },
+            "route": {
+              "type": "string",
+              "enum": [
+                "home",
+                "explore",
+                "search",
+                "guide",
+                "feed",
+                "channel",
+                "work",
+                "embed",
+                "preview",
+                "show",
+                "release",
+                "public-world",
+                "information",
+                "native"
+              ]
+            },
+            "surface": {
+              "type": "string",
+              "enum": [
+                "cinema",
+                "hero-ambient",
+                "embed",
+                "mini-dock",
+                "audio-card",
+                "connected-tv",
+                "cast",
+                "roku",
+                "omarchy-tv",
+                "iframe",
+                "sdk",
+                "web-component",
+                "svelte-player"
+              ]
+            },
+            "playerBuild": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "live",
+                "vod",
+                "audio"
+              ]
+            },
+            "intent": {
+              "type": "string",
+              "enum": [
+                "deliberate",
+                "ambient",
+                "preview"
+              ]
+            },
+            "target": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "channel"
+                    },
+                    "id": {
+                      "type": "string",
+                      "pattern": "^channel-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "work"
+                    },
+                    "id": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^did:webvh:Qm[1-9A-HJ-NP-Za-km-z]{44}:(?:dev|did)\\.ocmeregistry\\.com:content:[A-Za-z0-9-]+$"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "attemptId": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
+                },
+                {
+                  "pattern": "^[0-9a-f-]+$"
+                }
+              ]
+            },
+            "action": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "first-frame"
+                    },
+                    "startupMs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 120000
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "startupMs"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "stall"
+                    },
+                    "stalledMs": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 600000
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "stalledMs"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "heartbeat"
+                    },
+                    "elapsedMs": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 60000
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "elapsedMs"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "error"
+                    },
+                    "category": {
+                      "type": "string",
+                      "enum": [
+                        "network",
+                        "media",
+                        "auth",
+                        "manifest",
+                        "ssrf",
+                        "unknown"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "category"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "transition"
+                    },
+                    "from": {
+                      "type": "string",
+                      "enum": [
+                        "cinema",
+                        "hero-ambient",
+                        "embed",
+                        "mini-dock",
+                        "audio-card",
+                        "connected-tv",
+                        "cast",
+                        "roku",
+                        "omarchy-tv",
+                        "iframe",
+                        "sdk",
+                        "web-component",
+                        "svelte-player"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "from"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "milestone"
+                    },
+                    "percent": {
+                      "type": "number",
+                      "enum": [
+                        25,
+                        50,
+                        75,
+                        100
+                      ]
+                    },
+                    "durationMs": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 86400000
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "percent",
+                    "durationMs"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "stop"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "end",
+                        "switch",
+                        "close",
+                        "background",
+                        "handoff"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "owner",
+            "route",
+            "surface",
+            "playerBuild",
+            "mode",
+            "intent",
+            "target",
+            "attemptId",
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "owner": {
+              "type": "string",
+              "const": "station"
+            },
+            "route": {
+              "type": "string",
+              "enum": [
+                "home",
+                "explore",
+                "search",
+                "guide",
+                "feed",
+                "channel",
+                "work",
+                "embed",
+                "preview",
+                "show",
+                "release",
+                "public-world",
+                "information",
+                "native"
+              ]
+            },
+            "surface": {
+              "type": "string",
+              "enum": [
+                "cinema",
+                "hero-ambient",
+                "embed",
+                "mini-dock",
+                "audio-card",
+                "connected-tv",
+                "cast",
+                "roku",
+                "omarchy-tv",
+                "iframe",
+                "sdk",
+                "web-component",
+                "svelte-player"
+              ]
+            },
+            "playerBuild": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "live",
+                "vod",
+                "audio"
+              ]
+            },
+            "intent": {
+              "type": "string",
+              "enum": [
+                "deliberate",
+                "ambient",
+                "preview"
+              ]
+            },
+            "target": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "channel"
+                    },
+                    "id": {
+                      "type": "string",
+                      "pattern": "^channel-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "work"
+                    },
+                    "id": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^did:webvh:Qm[1-9A-HJ-NP-Za-km-z]{44}:(?:dev|did)\\.ocmeregistry\\.com:content:[A-Za-z0-9-]+$"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "attemptId": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$"
+                },
+                {
+                  "pattern": "^[0-9a-f-]+$"
+                }
+              ]
+            },
+            "channelId": {
+              "type": "string",
+              "pattern": "^channel-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "creditedMs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60000
+            },
+            "occurrenceId": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+            }
+          },
+          "required": [
+            "owner",
+            "route",
+            "surface",
+            "playerBuild",
+            "mode",
+            "intent",
+            "target",
+            "attemptId",
+            "channelId",
+            "creditedMs"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "owner": {
+              "type": "string",
+              "const": "registry"
+            },
+            "channelId": {
+              "type": "string",
+              "pattern": "^channel-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "workDid": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^did:webvh:Qm[1-9A-HJ-NP-Za-km-z]{44}:(?:dev|did)\\.ocmeregistry\\.com:content:[A-Za-z0-9-]+$"
+            },
+            "broadcastId": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+            },
+            "slotId": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+            },
+            "occurrenceId": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+            },
+            "evidence": {
+              "type": "string",
+              "const": "verified"
+            }
+          },
+          "required": [
+            "owner",
+            "channelId",
+            "workDid",
+            "broadcastId",
+            "slotId",
+            "occurrenceId",
+            "evidence"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "environment",
+    "stream",
+    "siteId",
+    "deploymentId",
+    "appBuild",
+    "sourceRevision",
+    "eventId",
+    "revision",
+    "receivedAt",
+    "occurredAt",
+    "consent",
+    "measurement"
+  ],
+  "additionalProperties": false
+}
