@@ -225,7 +225,40 @@ export async function fetchBootstrapData(env: Env): Promise<{
   };
 }
 
-export function createApp() {
+type CollectionConsent = 'granted' | 'declined' | 'unknown';
+
+// Owner-side decision for this request. Neither v1 JSON nor client headers
+// can grant collection. The default Worker has no consent provider.
+export interface TelemetryPolicy {
+  consent(request: Request): CollectionConsent | Promise<CollectionConsent>;
+  // An authenticated synthetic request on an isolated probe deployment.
+  // No query string or client-supplied tag is a sufficient decision.
+  isSyntheticProbe?(request: Request): boolean;
+}
+
+type TelemetryOutcome =
+  | 'skipped-consent'
+  | 'policy-unavailable'
+  | 'sink-unavailable'
+  | 'sink-failed'
+  | 'submitted';
+
+function telemetryResponse(origin: string, outcome: TelemetryOutcome, probe?: string): Response {
+  const submitted = outcome === 'submitted';
+  return new Response(null, {
+    // Preserve the fire-and-forget v1 contract. A 204 can mean suppression.
+    // Only independent readback can establish durable delivery.
+    status: submitted || outcome === 'skipped-consent' ? 204 : 503,
+    headers: {
+      'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': origin,
+      'X-OCME-Telemetry': outcome,
+      ...(submitted && probe ? { 'X-OCME-Telemetry-Probe': probe } : {})
+    }
+  });
+}
+
+export function createApp(telemetryPolicy?: TelemetryPolicy) {
   const app = new Hono<{ Bindings: Env }>();
 
   app.options('*', (c) => {
@@ -574,35 +607,58 @@ export function createApp() {
       return c.json({ error: 'Invalid telemetry schema' }, 400);
     }
 
-    const bucketedTarget =
-      telemetry.targetType === 'channel' && !KNOWN_CHANNEL_SLUGS.has(telemetry.targetId)
-        ? '__unknown__'
-        : telemetry.targetId;
-
-    c.env?.AE?.writeDataPoint({
-      blobs: [
-        telemetry.event,
-        telemetry.surfaceMode,
-        telemetry.targetType,
-        bucketedTarget,
-        telemetry.errorCategory ?? 'none',
-        telemetry.playerVersion
-      ],
-      doubles: [
-        telemetry.startupMs ?? 0,
-        telemetry.rebufferCount ?? 0,
-        telemetry.stalledMs ?? 0
-      ],
-      indexes: [bucketedTarget]
-    });
-
-    return new Response(null, {
-      status: 204,
-      headers: {
-        'Cache-Control': 'no-store',
-        'Access-Control-Allow-Origin': safeOrigin
+    const optedOut = ['DNT', 'Sec-GPC'].some((name) =>
+      c.req.header(name)?.split(',').some((value) => value.trim() === '1')
+    );
+    if (optedOut || !telemetryPolicy) return telemetryResponse(safeOrigin, 'skipped-consent');
+    let isProbe: boolean;
+    try {
+      if ((await telemetryPolicy.consent(c.req.raw)) !== 'granted') {
+        return telemetryResponse(safeOrigin, 'skipped-consent');
       }
-    });
+      isProbe = telemetryPolicy.isSyntheticProbe?.(c.req.raw) === true;
+    } catch {
+      return telemetryResponse(safeOrigin, 'policy-unavailable');
+    }
+
+    const sink = c.env?.AE;
+    if (typeof sink?.writeDataPoint !== 'function') {
+      return telemetryResponse(safeOrigin, 'sink-unavailable');
+    }
+
+    // No owner-verified public work mapping exists on this route. Keep
+    // unverified targets out of the index and free text out of dimension 6.
+    const bucketedTarget =
+      telemetry.targetType === 'channel' && KNOWN_CHANNEL_SLUGS.has(telemetry.targetId)
+        ? telemetry.targetId
+        : '__unknown__';
+    const version = /^\d{1,3}\.\d{1,3}\.\d{1,3}(?:-(?:alpha|beta|rc)\.\d{1,3})?$/.test(telemetry.playerVersion)
+      ? telemetry.playerVersion
+      : '__unknown__';
+    const probe = isProbe ? crypto.randomUUID() : undefined;
+    try {
+      await sink.writeDataPoint({
+        blobs: [
+          telemetry.event,
+          telemetry.surfaceMode,
+          telemetry.targetType,
+          bucketedTarget,
+          telemetry.errorCategory ?? 'none',
+          version,
+          ...(probe ? [probe] : [])
+        ],
+        doubles: [
+          telemetry.startupMs ?? 0,
+          telemetry.rebufferCount ?? 0,
+          telemetry.stalledMs ?? 0
+        ],
+        indexes: [bucketedTarget]
+      });
+    } catch {
+      // A failed call can have an unknown outcome. Do not submit a duplicate.
+      return telemetryResponse(safeOrigin, 'sink-failed');
+    }
+    return telemetryResponse(safeOrigin, 'submitted', probe);
   });
 
   // 7. Static Asset Cache Headers + Fallback
