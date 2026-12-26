@@ -189,6 +189,11 @@ export interface OcmePlayerState {
 export interface OcmeControllerInit {
   /** Keep the browser's own routing controls and skip the Google sender. */
   nativeOnly?: boolean;
+  /** Initial playback restrictions cannot relax the owner's autoplay policy. */
+  startPaused?: boolean;
+  startMuted?: boolean;
+  /** Disable the QoE reporter for the controller's entire lifetime. */
+  disableQoE?: boolean;
   mode?: PlayerSurfaceMode;
   collapsed?: boolean;
   locale?: OcmeLocale;
@@ -208,7 +213,7 @@ export class OcmePlayerController {
   #media: HTMLMediaElement | null = null;
   private engine: OcmeMediaEngine | null = null;
   #listeners = new Set<StateListener>();
-  #telemetry: QoETelemetryReporter;
+  readonly #telemetry?: QoETelemetryReporter;
   #adTelemetry: SponsorAdTelemetryReporter;
   #onSponsorCueChange?: (
     activeCue: SponsorDateRangeCue | null,
@@ -219,6 +224,7 @@ export class OcmePlayerController {
   #remoteMgr: OcmeRemotePlaybackManager;
   #preferredSlug?: string;
   #allowLocalDev: boolean;
+  readonly #startPaused: boolean;
   #workerPath?: string;
   #zapTimer: ReturnType<typeof setTimeout> | null = null;
   #nowPlayingTimer: ReturnType<typeof setInterval> | null = null;
@@ -266,8 +272,9 @@ export class OcmePlayerController {
 
   constructor(init: OcmeControllerInit = {}) {
     this.#allowLocalDev = Boolean(init.allowLocalDev);
+    this.#startPaused = init.startPaused === true;
     this.#workerPath = init.workerPath;
-    this.#telemetry = new QoETelemetryReporter(null, this.#allowLocalDev);
+    if (!init.disableQoE) this.#telemetry = new QoETelemetryReporter(null, this.#allowLocalDev);
     this.#adTelemetry = new SponsorAdTelemetryReporter(
       init.adTelemetryEndpoint ?? null,
       this.#allowLocalDev
@@ -316,7 +323,7 @@ export class OcmePlayerController {
       isPlaying: false,
       isBuffering: false,
       autoplayBlocked: false,
-      muted: mode === 'hero-ambient' || mode === 'mini-dock',
+      muted: init.startMuted === true || mode === 'hero-ambient' || mode === 'mini-dock',
       volume: 1,
       currentTimeSec: 0,
       durationSec: 0,
@@ -729,7 +736,7 @@ export class OcmePlayerController {
 
   #applyConfig(rawConfig: unknown): void {
     const config = parseOcmePlayerConfigV1(rawConfig, { allowLocalDev: this.#allowLocalDev });
-    this.#telemetry.setEndpoint(config.telemetryEndpoint);
+    this.#telemetry?.setEndpoint(config.telemetryEndpoint);
     this.#remoteMgr.setReceiverAppId(config.castReceiverAppId);
     if (!config.features.cast) this.#remoteMgr.stopCasting();
     this.#patch({ config });
@@ -874,7 +881,7 @@ export class OcmePlayerController {
     this.#bufferingStartedAtMs = 0;
     this.#rebufferCount = 0;
     if (isChannelSwitch) {
-      this.#telemetry.report({
+      this.#telemetry?.report({
         event: 'zap',
         surfaceMode: this.#state.mode,
         targetType: 'channel',
@@ -935,6 +942,10 @@ export class OcmePlayerController {
     );
   }
 
+  #canAutoplay(): boolean {
+    return !this.#startPaused && !this.#restoringPaused && this.#state.config.autoplayPolicy !== 'user-gesture';
+  }
+
   async loadDirectStream(input: OcmeDirectStreamInput): Promise<void> {
     this.#manifestGen++;
     if (this.#nowPlayingTimer) {
@@ -988,7 +999,6 @@ export class OcmePlayerController {
       this.#patch({ manifest });
       return;
     }
-    const autoplay = input.autoplay !== false && this.#state.config.autoplayPolicy !== 'user-gesture';
     const muted = this.#initialMute(isLive, input.muted);
 
     this.#evaluateSponsorCue(null, []);
@@ -1013,7 +1023,7 @@ export class OcmePlayerController {
       url: safeUrl,
       type: 'hls',
       isLive,
-      autoplay: autoplay && !this.#restoringPaused,
+      autoplay: input.autoplay !== false && this.#canAutoplay(),
       muted,
       workerPath: this.#workerPath,
       allowLocalDev: this.#allowLocalDev,
@@ -1123,7 +1133,6 @@ export class OcmePlayerController {
     const primary = manifest.sources[0];
     const isLive = manifest.kind === 'live-channel';
     const seekable = !isLive && manifest.status === 'vod';
-    const autoplay = this.#state.config.autoplayPolicy !== 'user-gesture';
     const muted = this.#initialMute(isLive);
 
     this.#evaluateSponsorCue(null, []);
@@ -1150,7 +1159,7 @@ export class OcmePlayerController {
       type: primary.type,
       mimeType: primary.mimeType,
       isLive,
-      autoplay: autoplay && !this.#restoringPaused,
+      autoplay: this.#canAutoplay(),
       muted,
       workerPath: this.#workerPath,
       allowLocalDev: this.#allowLocalDev,
@@ -1426,7 +1435,7 @@ export class OcmePlayerController {
     const rawBr = extra.includeBitrate === false ? undefined : this.#state.stats.bitrateKbps;
     const bitrateKbps =
       typeof rawBr === 'number' && Number.isFinite(rawBr) && rawBr > 0 ? Math.round(rawBr) : undefined;
-    this.#telemetry.report({
+    this.#telemetry?.report({
       event,
       surfaceMode: this.#state.mode,
       targetType: m.kind === 'live-channel' ? 'channel' : 'work',
@@ -1441,7 +1450,7 @@ export class OcmePlayerController {
   }
 
   #startTelemetryHeartbeat(): void {
-    if (this.#telemetryHeartbeatTimer) return;
+    if (!this.#telemetry || this.#telemetryHeartbeatTimer) return;
     this.#telemetryHeartbeatTimer = setInterval(() => {
       if (this.#state.isPlaying && !this.#state.isBuffering) {
         this.#reportQoE('heartbeat');

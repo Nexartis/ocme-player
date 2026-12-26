@@ -471,6 +471,9 @@ export class OcmePlayerElement extends BaseHTMLElement {
 
       this.controller = new OcmePlayerController({
         mode,
+        startPaused: this.hasAttribute('start-paused'),
+        startMuted: this.hasAttribute('start-muted'),
+        disableQoE: this.hasAttribute('disable-qoe'),
         collapsed,
         locale,
         skinId,
