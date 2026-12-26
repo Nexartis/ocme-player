@@ -94,9 +94,13 @@ export interface OcmeChannelDirectoryResponseV2 {
   requestId?: string;
 }
 
+export function isValidChannelNumber(num: unknown): num is number {
+  return typeof num === 'number' && Number.isInteger(num) && num >= 1 && num <= 999_999;
+}
+
 export function formatChannelNumber(num: number): string {
-  const n = Math.max(1, Math.min(999_999, Math.trunc(num)));
-  return `CH ${String(n).padStart(2, '0')}`;
+  if (!isValidChannelNumber(num)) return '';
+  return `CH ${String(num).padStart(2, '0')}`;
 }
 
 export function isPlayableChannel(ch: OcmeChannelV2): boolean {
@@ -110,19 +114,28 @@ export function isPlayableChannel(ch: OcmeChannelV2): boolean {
   return Boolean(ch.hlsMasterUrl || ch.hlsUrl);
 }
 
-export function sortOcmeChannels(channels: readonly OcmeChannelV2[]): OcmeChannelV2[] {
+/** Registry tie keys for legacy lists. Use applyChannelOrder for a published view. */
+export function sortOcmeChannels<T extends OcmeChannelV2 & { createdAtMs?: number }>(
+  channels: readonly T[]
+): T[] {
   return [...channels].sort((a, b) => {
     if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
-    const na = a.channelNumber > 0 ? a.channelNumber : Number.MAX_SAFE_INTEGER;
-    const nb = b.channelNumber > 0 ? b.channelNumber : Number.MAX_SAFE_INTEGER;
+    const na = isValidChannelNumber(a.channelNumber) ? a.channelNumber : Number.MAX_SAFE_INTEGER;
+    const nb = isValidChannelNumber(b.channelNumber) ? b.channelNumber : Number.MAX_SAFE_INTEGER;
     if (na !== nb) return na - nb;
-    return a.name.localeCompare(b.name);
+    return (
+      Number(b.isFeatured) - Number(a.isFeatured) ||
+      (a.featuredRank ?? Infinity) - (b.featuredRank ?? Infinity) ||
+      (a.createdAtMs ?? Infinity) - (b.createdAtMs ?? Infinity) ||
+      a.name.localeCompare(b.name) ||
+      a.id.localeCompare(b.id)
+    );
   });
 }
 
 function asVisibility(v: unknown): OcmeChannelVisibility {
   if (v === 'public' || v === 'coming_soon' || v === 'unlisted' || v === 'hidden') return v;
-  return 'public';
+  return v == null ? 'public' : 'hidden';
 }
 
 export function parseOcmeChannelV2(
@@ -140,7 +153,7 @@ export function parseOcmeChannelV2(
 
   const id = cleanStr(r.id, 128);
   const name = cleanStr(r.name, 160);
-  const slugStr = cleanStr(r.slug, 80).toLowerCase();
+  const slugStr = typeof r.slug === 'string' ? r.slug.trim().toLowerCase() : '';
   if (slugStr && !isValidChannelSlug(slugStr)) return null;
   const slug: string | null = slugStr || (isComingSoon ? null : '');
   if (!id || !name || (!slug && !isComingSoon)) return null;
@@ -166,16 +179,12 @@ export function parseOcmeChannelV2(
   const tvGuideUrl =
     u(r.tvGuideUrl) ?? u(rawOverrides.tvGuideUrl) ?? (publicOrigin ? `${publicOrigin}/tv-guide` : '');
 
-  const channelNumber =
-    typeof r.channelNumber === 'number' &&
-    Number.isInteger(r.channelNumber) &&
-    r.channelNumber >= 1 &&
-    r.channelNumber <= 999_999
-      ? r.channelNumber
-      : 0;
+  const channelNumber = isValidChannelNumber(r.channelNumber) ? r.channelNumber : 0;
 
   const sortOrder =
-    typeof r.sortOrder === 'number' && Number.isInteger(r.sortOrder) ? r.sortOrder : 100;
+    typeof r.sortOrder === 'number' && Number.isSafeInteger(r.sortOrder) && r.sortOrder >= 0
+      ? r.sortOrder
+      : 100;
 
   const originAliases = Array.isArray(rawBranding.originAliases)
     ? rawBranding.originAliases.map(o).filter((a): a is string => Boolean(a)).slice(0, 10)
@@ -198,8 +207,8 @@ export function parseOcmeChannelV2(
   const posterUrl = isSafeRasterUrl(rawBranding.posterUrl, allowLocalDev) ? u(rawBranding.posterUrl) : null;
   const accentColor = parseOpaqueHex6(rawBranding.accentColor);
 
-  const isFeatured = Boolean(r.isFeatured ?? rawBranding.isFeatured);
-  const featuredRankRaw = r.featuredRank ?? rawBranding.featuredRank;
+  const isFeatured = typeof r.isFeatured === 'boolean' ? r.isFeatured : rawBranding.isFeatured === true;
+  const featuredRankRaw = r.featuredRank === undefined ? rawBranding.featuredRank : r.featuredRank;
   const featuredRank =
     typeof featuredRankRaw === 'number' &&
     Number.isInteger(featuredRankRaw) &&
