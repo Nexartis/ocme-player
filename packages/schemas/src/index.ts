@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 export * from './runtime.js';
+export * from './directory.js';
 export * from './skin.js';
 export * from './telemetry.js';
 export * from './telemetry-v2.js';

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { asObj, cleanStr, pickEnum } from './helpers.js';
-import { isSafeRasterUrl, isValidOcmeDid, normalizeHttpsUrl } from './url-safety.js';
+import { isValidChannelNumber } from './channel.js';
+import { isSafeRasterUrl, isValidChannelSlug, isValidOcmeDid, normalizeHttpsUrl } from './url-safety.js';
 
 export type ManifestKind = 'live-channel' | 'vod-wheel' | 'creator-work';
 export type AuthStrategy = 'public' | 'omarchy-sentinel-session' | 'cookie-session';
@@ -259,6 +260,10 @@ export function parseOcmePlaybackManifestV1(
 
   const title = cleanStr(r.title, 200);
   if (!title) return null;
+  // Never turn a long or malformed identity into a different, valid target.
+  if (r.slug != null && !isValidChannelSlug(r.slug)) return null;
+  // V2 directories use zero for unnumbered rows. V1 manifests omit the number.
+  if (r.channelNumber != null && r.channelNumber !== 0 && !isValidChannelNumber(r.channelNumber)) return null;
 
   const rawSources = Array.isArray(r.sources) ? r.sources : [];
   const sources: OcmeManifestSource[] = [];
@@ -353,8 +358,8 @@ export function parseOcmePlaybackManifestV1(
     kind,
     authStrategy,
     status,
-    channelNumber: typeof r.channelNumber === 'number' ? r.channelNumber : undefined,
-    slug: cleanStr(r.slug, 64) || undefined,
+    channelNumber: r.channelNumber || undefined,
+    slug: r.slug ?? undefined,
     title,
     subtitle: cleanStr(r.subtitle, 200) || undefined,
     sources,
