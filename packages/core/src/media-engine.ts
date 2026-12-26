@@ -85,7 +85,7 @@ export class OcmeMediaEngine {
   #loadGeneration = 0;
   #hasStartedLoad = false;
   #userPaused = false;
-  #pausedAtMs = 0;
+  #mayResume = false;
   #suppressNativePause = false;
   #isTearingDown = false;
   #disposed = false;
@@ -93,7 +93,9 @@ export class OcmeMediaEngine {
   #onMediaPlaying = (): void => {
     if (this.#disposed) return;
     this.#userPaused = false;
-    this.#pausedAtMs = 0;
+    // Recovery must never initiate a gesture-only load. A confirmed playing
+    // event permits recovery only for this source, until a pause or teardown.
+    if (this.currentOptions && !this.#media.paused) this.#mayResume = true;
     this.#retryAttempt = 0;
     this.#codecRecoveryStep = 0;
     this.#callbacks.onBuffering(false);
@@ -106,7 +108,6 @@ export class OcmeMediaEngine {
     if (this.#disposed || this.#suppressNativePause || this.#isTearingDown || !this.currentOptions) return;
     if (!this.#media.ended) {
       this.#userPaused = true;
-      this.#pausedAtMs = Date.now();
     }
     this.#callbacks.onPaused?.();
   };
@@ -166,13 +167,11 @@ export class OcmeMediaEngine {
 
   setUserPaused(paused: boolean): void {
     this.#userPaused = paused;
-    this.#pausedAtMs = paused ? Date.now() : 0;
   }
 
   prepareResume(): void {
-    const wasPaused = this.#userPaused || this.#pausedAtMs > 0;
+    const wasPaused = this.#userPaused;
     this.#userPaused = false;
-    this.#pausedAtMs = 0;
 
     if (this.#hls) {
       const isLive = Boolean(this.currentOptions?.isLive);
@@ -218,7 +217,6 @@ export class OcmeMediaEngine {
     if (this.#callbacks.prepareOutput && !this.#callbacks.prepareOutput()) return;
     const gen = this.#loadGeneration;
     this.#userPaused = false;
-    this.#pausedAtMs = 0;
     this.#retryAttempt = 0;
     this.#codecRecoveryStep = 0;
     this.#lastCodecRecoveryMs = 0;
@@ -230,20 +228,17 @@ export class OcmeMediaEngine {
       return;
     }
     this.currentOptions = { ...options, url: safeUrl };
+    this.#mayResume = options.autoplay;
 
     this.#media.muted = options.muted;
     this.#media.setAttribute('playsinline', '');
     this.#media.setAttribute('webkit-playsinline', 'true');
 
-    if (options.type !== 'hls') {
-      const mime = normalizeMimeType(options.mimeType);
-      if (mime) this.#media.setAttribute('data-ocme-mime', mime);
-      this.#reloadNativeSrc(safeUrl);
-      if (options.autoplay) await this.#tryAutoplay(gen);
-      return;
-    }
-
-    if (isSafariNativeHlsPreferred()) {
+    if (options.type !== 'hls' || isSafariNativeHlsPreferred()) {
+      if (options.type !== 'hls') {
+        const mime = normalizeMimeType(options.mimeType);
+        if (mime) this.#media.setAttribute('data-ocme-mime', mime);
+      }
       this.#reloadNativeSrc(safeUrl);
       if (options.autoplay) await this.#tryAutoplay(gen);
       return;
@@ -353,7 +348,7 @@ export class OcmeMediaEngine {
   }
 
   async #tryAutoplay(expectedGen = this.#loadGeneration): Promise<void> {
-    if (this.#disposed || this.#userPaused || expectedGen !== this.#loadGeneration) return;
+    if (!this.#mayResume || this.#disposed || this.#userPaused || expectedGen !== this.#loadGeneration) return;
     try {
       await this.#media.play();
     } catch (err) {
@@ -484,19 +479,7 @@ export class OcmeMediaEngine {
     const gen = this.#loadGeneration;
     this.#retryTimer = setTimeout(() => {
       this.#retryTimer = null;
-      if (this.#disposed || !this.currentOptions || gen !== this.#loadGeneration || this.#userPaused) return;
-      const safeReload = this.resolveSafeReloadUrl();
-      if (!safeReload) return;
-      if (this.#hls) {
-        this.#hls.loadSource(safeReload);
-        this.#hasStartedLoad = true;
-        this.#hls.startLoad(this.currentOptions.isLive ? -1 : 0);
-      } else {
-        this.#reloadNativeSrc(safeReload);
-        if (!this.#userPaused) {
-          void this.#tryAutoplay(gen);
-        }
-      }
+      this.#rejoin(gen);
     }, delayMs);
   }
 
@@ -530,24 +513,23 @@ export class OcmeMediaEngine {
   }
 
   handleOnline(): void {
-    if (this.#disposed || !this.currentOptions) return;
+    if (!this.#mayResume || this.#disposed || !this.currentOptions) return;
     this.#retryAttempt = 0;
-    if (this.#userPaused) return;
-    const gen = this.#loadGeneration;
+    this.#rejoin(this.#loadGeneration, true);
+  }
+
+  #rejoin(gen: number, online = false): void {
+    if (this.#disposed || !this.currentOptions || gen !== this.#loadGeneration || this.#userPaused) return;
     const safeReload = this.resolveSafeReloadUrl();
     if (!safeReload) return;
     if (this.#hls) {
       this.#hls.loadSource(safeReload);
       this.#hasStartedLoad = true;
       this.#hls.startLoad(this.currentOptions.isLive ? -1 : 0);
-      if (this.#media.paused && !this.#userPaused) {
-        void this.#tryAutoplay(gen);
-      }
+      if (online && this.#media.paused) void this.#tryAutoplay(gen);
     } else {
       this.#reloadNativeSrc(safeReload);
-      if (!this.#userPaused) {
-        void this.#tryAutoplay(gen);
-      }
+      void this.#tryAutoplay(gen);
     }
   }
 
@@ -606,6 +588,7 @@ export class OcmeMediaEngine {
   teardownPlayback(): void {
     this.#loadGeneration++;
     this.#hasStartedLoad = false;
+    this.#mayResume = false;
     this.currentOptions = null;
     this.#pendingBoundaryRecovery = false;
     this.#isTearingDown = true;

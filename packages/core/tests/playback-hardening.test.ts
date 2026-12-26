@@ -198,6 +198,46 @@ describe('@ocme/player-core v0.3.0 playback hardening & direct-stream mode', () 
 
     const release = { schemaVersion: 1, killSwitch: { global: false } };
 
+    it.each([true, false])('keeps reporter disablement across late config updates (disabled=%s)', async disabled => {
+      const endpoint = 'https://collector.example/quality';
+      const fetcher = vi.fn<typeof fetch>(async () => Response.json({}));
+      vi.stubGlobal('fetch', fetcher);
+      const ctrl = new OcmePlayerController({ mode: 'embed', disableQoE: disabled });
+      const media = createMockVideo();
+      ctrl.attachMedia(media as unknown as HTMLMediaElement);
+      try {
+        ctrl.setConfig({ ...release, telemetryEndpoint: endpoint });
+        await ctrl.loadDirectStream({ channelName: 'Live', hlsUrl: channel.hlsUrl });
+        ctrl.setConfig({ ...release, telemetryEndpoint: endpoint });
+        media.dispatch('playing');
+        const sent = fetcher.mock.calls.filter(([url]) => url === endpoint);
+        expect(sent).toHaveLength(disabled ? 0 : 1);
+      } finally {
+        ctrl.dispose();
+      }
+    });
+
+    it('honors initial embed restrictions without overriding later manual play or mute choices', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json({ channels: [channel], config: release })));
+      const ctrl = new OcmePlayerController({ mode: 'embed', startPaused: true, startMuted: true });
+      const media = createMockVideo();
+      ctrl.attachMedia(media as unknown as HTMLMediaElement);
+      try {
+        await ctrl.loadBootstrap(url, channel.slug);
+        hlsInstances.at(-1)!.emit(MockHlsInstance.Events.MANIFEST_PARSED, { levels: [] });
+        (ctrl as unknown as { engine: OcmeMediaEngine }).engine.handleOnline();
+        expect(media.play).not.toHaveBeenCalled();
+        expect(media.muted).toBe(true);
+        ctrl.play();
+        expect(media.play).toHaveBeenCalledTimes(1);
+        ctrl.setMuted(false);
+        await ctrl.retry();
+        expect(media.muted).toBe(false);
+      } finally {
+        ctrl.dispose();
+      }
+    });
+
     it('retains a blocked direct tune across overlapping stops and restores it just once', async () => {
       const ctrl = new OcmePlayerController();
       ctrl.attachMedia(createMockVideo() as unknown as HTMLMediaElement);
@@ -591,6 +631,37 @@ describe('@ocme/player-core v0.3.0 playback hardening & direct-stream mode', () 
     expect(hlsInstances).toHaveLength(1);
 
     engine.dispose();
+  });
+
+  it.each([true, false])('recovery requires permission on each gesture-only load (HLS.js %s)', async supported => {
+    MockHlsInstance.isSupported.mockReturnValue(supported);
+    const media = createMockVideo();
+    const ctrl = new OcmePlayerController({ mode: 'embed' });
+    ctrl.setConfig({ schemaVersion: 1, autoplayPolicy: 'user-gesture' });
+    ctrl.attachMedia(media as unknown as HTMLMediaElement);
+    const engine = (ctrl as unknown as { engine: OcmeMediaEngine }).engine;
+    const source = { channelName: 'Live', hlsUrl: 'https://station.example/master.m3u8' };
+    try {
+      await ctrl.loadDirectStream(source);
+      const hls = hlsInstances.at(-1);
+      hls?.emit(MockHlsInstance.Events.MANIFEST_PARSED, { levels: [] });
+      engine.handleOnline();
+      expect(media.play).not.toHaveBeenCalled();
+      hls?.emit(MockHlsInstance.Events.ERROR, { details: 'bufferAppendError', type: 'mediaError' });
+      hls?.emit(MockHlsInstance.Events.MEDIA_ATTACHED, {});
+      await Promise.resolve();
+      expect(media.play).not.toHaveBeenCalled();
+      ctrl.play();
+      media.dispatch('playing');
+      media.paused = true;
+      engine.handleOnline();
+      expect(media.play).toHaveBeenCalledTimes(2);
+      await ctrl.loadDirectStream({ ...source, hlsUrl: 'https://station.example/next.m3u8' });
+      engine.handleOnline();
+      expect(media.play).toHaveBeenCalledTimes(2);
+    } finally {
+      ctrl.dispose();
+    }
   });
 
   it('tracks userPaused across native pause, reconnect, codec recovery, and metadata updates without auto-resuming', async () => {
