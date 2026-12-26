@@ -760,6 +760,55 @@ test('A public source recovers after a verified release without reloading the pa
   await expect(video).toHaveJSProperty('paused', false);
 });
 
+test('oEmbed preserves playback controls and public embeds never send station or QoE beacons', async ({ page, baseURL }) => {
+  const reports: string[] = [];
+  await page.route(/\/api\/(telemetry\/viewer|v1\/telemetry)$/, route => {
+    reports.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 202 });
+  });
+  await page.route('**/api/v1/bootstrap', async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    expect(json.config.telemetryEndpoint).toBeNull();
+    // Simulate a stale cached response from before the endpoint was removed.
+    json.config.telemetryEndpoint = new URL('/api/v1/telemetry', baseURL).href;
+    await route.fulfill({ json });
+  });
+  const source = new URL('/ch/mvc?mode=hero-ambient&autoplay=1&muted=1', baseURL);
+  const response = await page.request.get('/api/oembed', { params: { url: source.href } });
+  const { html } = await response.json();
+  expect(html).toContain('mode=hero-ambient&amp;autoplay=1&amp;muted=1');
+  const iframeUrl = html.match(/src="([^"]+)"/)[1].replaceAll('&amp;', '&');
+  expect(iframeUrl).toBe(source.href);
+  await page.goto(iframeUrl);
+  const player = page.locator('ocme-player');
+  const video = player.locator('video');
+  await expect(player).toHaveAttribute('mode', 'hero-ambient');
+  await expect(video).toHaveJSProperty('muted', true);
+  await expect(video).toHaveJSProperty('paused', false);
+  await player.locator('.hud [data-act="mute"]').click();
+  await page.goto('/ch/mvc?autoplay=0&muted=1&intent=deliberate&consent=granted');
+  await expect(player).toHaveAttribute('start-paused', '');
+  await expect(player).toHaveAttribute('start-muted', '');
+  await page.waitForFunction(() => {
+    const media = document.querySelector('ocme-player')?.shadowRoot?.querySelector('video');
+    return media && media.readyState >= 1;
+  });
+  await expect(video).toHaveJSProperty('paused', true);
+  await player.hover();
+  await player.locator('.hud [data-act="play"]').click();
+  await page.waitForFunction(() => {
+    const media = document.querySelector('ocme-player')?.shadowRoot?.querySelector('video');
+    return media && !media.paused && media.currentTime > 0;
+  });
+  expect(reports).toEqual([]);
+  await player.hover();
+  await player.locator('.hud [data-act="mute"]').click();
+  await player.locator('.hud [data-act="mute"]').click();
+  await page.goto('about:blank');
+  expect(reports).toEqual([]);
+});
+
 test('intentional live viewing and an equivalent host refresh count one start', async ({ page }) => {
   const reports: { event: string; surface: string; mode: string }[] = [];
   await page.route('https://station.example/**', async route => {

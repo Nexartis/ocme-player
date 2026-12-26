@@ -4,6 +4,7 @@ import type { OcmePlayerElement } from '@ocme/player-web';
 import type { OcmePlayerState } from '@ocme/player-core';
 import { DEFAULT_PLAYER_CONFIG_V1 as config } from '@ocme/player-schemas/runtime';
 import { followAudience, type PlayerAudienceOptions } from '../src/audience.js';
+import { followEmbedAudience } from '@ocme/player-web/audience';
 
 const one = 'https://one.example';
 const two = 'https://two.example';
@@ -22,19 +23,20 @@ function channel(origin: string) {
   } as Pick<OcmePlayerState, 'activeChannel' | 'manifest'>;
 }
 
-function fixture(options: PlayerAudienceOptions | null = hero, initial = channel(one)) {
+function fixture(options: PlayerAudienceOptions | null | 'embed' = hero, initial = channel(one)) {
   const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(null, { status: 202 }));
   vi.stubGlobal('fetch', fetch);
   const messages = () => fetch.mock.calls.map(([url, init]) => ({
     url, ...JSON.parse(String(init!.body))
   }));
-  const win = new EventTarget();
+  const win = Object.assign(new EventTarget(), { navigator: { doNotTrack: '0', globalPrivacyControl: false } });
   const doc = Object.assign(new EventTarget(), { defaultView: win, hidden: false });
   const video = Object.assign(new EventTarget(), { paused: true, readyState: 4, ended: false });
   const events = new Map<string, EventListener>();
   const subscriptions = new Set<() => void>();
   let state = {
-    ...initial, config, ready: true, mode: options?.surface === 'mini' ? 'mini-dock' : 'cinema',
+    ...initial, config, ready: true, mode: options === 'embed' ? 'embed' :
+      options?.surface === 'mini' ? 'mini-dock' : 'cinema',
     isPlaying: false, isLive: true, muted: true
   } as OcmePlayerState;
   const patch = (data: Partial<OcmePlayerState>) => {
@@ -43,6 +45,7 @@ function fixture(options: PlayerAudienceOptions | null = hero, initial = channel
   };
   const player = {
     ownerDocument: doc,
+    hasAttribute: () => false,
     shadowRoot: {
       querySelector: (selector: string) => selector === 'video' ? video : null,
       addEventListener: (name: string, handler: EventListener, { signal }: AddEventListenerOptions) => {
@@ -59,7 +62,8 @@ function fixture(options: PlayerAudienceOptions | null = hero, initial = channel
       }
     }
   } as unknown as OcmePlayerElement;
-  const release = followAudience(player, options ?? undefined);
+  const release = options === 'embed' ? followEmbedAudience(player, { stationOrigins: [one, two], preview: false }) :
+    followAudience(player, options ?? undefined);
   const click = (act = 'mute', isTrusted = true) => events.get('click')?.({
     type: 'click', isTrusted, composedPath: () => [{ tagName: 'BUTTON', dataset: { act } }]
   } as unknown as Event);
@@ -82,6 +86,74 @@ afterEach(() => {
 });
 
 describe('station viewing reports', () => {
+  it('requires real interaction on a public playing embed and renews intent for a different channel', () => {
+    const f = fixture('embed');
+    f.play();
+    f.click('play', false);
+    f.click('guide');
+    vi.advanceTimersByTime(60_000);
+    expect(f.messages()).toEqual([]);
+    f.click('mute');
+    f.click('fullscreen');
+    expect(f.messages()).toMatchObject([{ url: one + '/api/telemetry/viewer', surface: 'embed', event: 'start' }]);
+    f.patch({ activeChannel: { ...channel(one).activeChannel!, id: 'different' } });
+    f.play();
+    expect(f.messages().map(m => m.event)).toEqual(['start', 'end']);
+    f.patch({ mode: 'cinema' });
+    f.click('play');
+    expect(f.messages().map(m => m.event)).toEqual(['start', 'end', 'start']);
+    f.release?.();
+  });
+
+  it('keeps ambient playback, preview, DNT and GPC out of embed station counts', () => {
+    for (const reason of ['hero-ambient', 'preview', 'dnt', 'gpc']) {
+      const f = fixture('embed');
+      if (reason === 'hero-ambient') f.patch({ mode: 'hero-ambient' });
+      if (reason === 'preview') f.patch({ activeChannel: { ...channel(one).activeChannel!, directoryVisibility: 'unlisted' } });
+      if (reason === 'dnt') f.win.navigator.doNotTrack = '1';
+      if (reason === 'gpc') f.win.navigator.globalPrivacyControl = true;
+      f.play();
+      f.click('mute');
+      vi.advanceTimersByTime(75_000);
+      f.release?.();
+      expect(f.messages()).toEqual([]);
+    }
+  });
+
+  it('never lets paused controls or an interrupted request authorize a later SDK play', () => {
+    const f = fixture('embed');
+    f.click('mute');
+    f.click('fullscreen');
+    f.play();
+    f.video.paused = true;
+    f.click('play');
+    f.video.dispatchEvent(new Event('pause'));
+    f.play();
+    f.video.paused = true;
+    f.video.dispatchEvent(new Event('pause'));
+    f.video.paused = false;
+    f.click('play');
+    f.video.paused = true;
+    f.video.dispatchEvent(new Event('pause'));
+    f.play();
+    expect(f.messages()).toEqual([]);
+    f.release?.();
+  });
+
+  it('binds a play or an enabled channel switch to confirmed media on the selected station', () => {
+    const f = fixture('embed');
+    f.video.paused = false;
+    f.click('play');
+    expect(f.messages()).toEqual([]);
+    f.play();
+    f.patch(channel(two));
+    f.click('next');
+    expect(f.messages().map(m => m.event)).toEqual(['start', 'end']);
+    f.play();
+    expect(f.messages()[2]).toMatchObject({ url: two + '/api/telemetry/viewer', event: 'start' });
+    f.release?.();
+  });
+
   it('requires host opt-in, a verified station and the exact public live master', () => {
     const live = channel(one);
     const manifest = live.manifest!;
