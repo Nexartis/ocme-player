@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/index.js';
 
 describe('@ocme/embed-edge', () => {
-  const app = createApp();
+  const app = createApp({ consent: () => 'granted' });
 
   it('serves /ch/:slug with strict CSP, no X-Frame-Options, and zero inline script/style', async () => {
     const res = await app.request('https://embed.ocmeco.org/ch/mvc');
