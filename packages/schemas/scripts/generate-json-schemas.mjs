@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod/v4';
+import { OcmeTelemetryV2Schema } from '../dist/telemetry-v2.js';
 import {
   OcmeChannelV2Schema,
   OcmePlayerConfigV1Schema,
@@ -20,7 +21,8 @@ const targets = [
   ['ocme-player-config-v1.schema.json', OcmePlayerConfigV1Schema],
   ['ocme-playback-manifest-v1.schema.json', OcmePlaybackManifestV1Schema],
   ['ocme-skin-v2.schema.json', OcmeSkinV2Schema],
-  ['ocme-public-telemetry-v1.schema.json', OcmePublicTelemetryV1Schema]
+  ['ocme-public-telemetry-v1.schema.json', OcmePublicTelemetryV1Schema],
+  ['ocme-telemetry-v2.schema.json', OcmeTelemetryV2Schema]
 ];
 
 for (const [filename, schema] of targets) {
