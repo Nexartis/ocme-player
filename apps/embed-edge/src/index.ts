@@ -14,6 +14,7 @@ import {
 } from '@ocme/player-schemas/runtime';
 import { parseOcmePublicTelemetryV1 } from '@ocme/player-schemas/telemetry';
 import { ASSET_MANIFEST } from './generated/asset-manifest.js';
+import { playbackOptions, playbackQuery } from './playback-options.js';
 
 export interface Env {
   ASSETS?: { fetch(req: Request): Promise<Response> };
@@ -160,7 +161,8 @@ export async function fetchBootstrapData(env: Env): Promise<{
       });
       return {
         channels,
-        config: parseOcmePlayerConfigV1(data.config, { allowLocalDev }),
+        // First-party reporter settings do not authorize cross-site collection.
+        config: { ...parseOcmePlayerConfigV1(data.config, { allowLocalDev }), telemetryEndpoint: null },
         tvGuideBySlug: (data.tvGuideBySlug as Record<string, unknown>) || {}
       };
     }
@@ -361,6 +363,9 @@ export function createApp() {
 
   // 2. Hardened Channel Embed (/ch/:slugOrNum)
   app.get('/ch/:slugOrNum', (c) => {
+    if (!playbackOptions(new URL(c.req.url).searchParams)) {
+      return c.json({ error: 'Invalid playback options' }, 400);
+    }
     const raw = c.req.param('slugOrNum');
     const isNum = /^\d{1,3}$/.test(raw);
     if (!isNum && !isValidChannelSlug(raw)) {
@@ -392,6 +397,9 @@ export function createApp() {
 
   // 3. Hardened Work Embed (/w/:did)
   app.get('/w/:did', (c) => {
+    if (!playbackOptions(new URL(c.req.url).searchParams)) {
+      return c.json({ error: 'Invalid playback options' }, 400);
+    }
     const did = c.req.param('did');
     if (!isValidOcmeDid(did)) {
       return c.json({ error: 'Invalid OCME DID' }, 400);
@@ -463,7 +471,9 @@ export function createApp() {
     const width = Number.isFinite(maxW) && maxW > 0 ? Math.min(1920, Math.round(maxW)) : 960;
     const height = Number.isFinite(maxH) && maxH > 0 ? Math.min(1080, Math.round(maxH)) : 540;
 
-    const embedSrc = `${canonicalOrigin}/${kind}/${encodeURIComponent(target)}`;
+    const options = playbackOptions(parsed.searchParams);
+    if (!options) return c.json({ error: 'Invalid playback options' }, 400);
+    const embedSrc = `${canonicalOrigin}/${kind}/${encodeURIComponent(target)}${playbackQuery(options)}`;
     const thumbCandidate = c.req.query('thumbnail_url');
     const safeThumb =
       thumbCandidate && isSafeRasterUrl(thumbCandidate, allowLocalDev)

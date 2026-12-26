@@ -14,6 +14,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./audience": {
+      "types": "./dist/audience.d.ts",
+      "import": "./dist/audience.js"
     }
   },
   "scripts": {
