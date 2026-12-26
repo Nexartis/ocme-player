@@ -4,7 +4,7 @@ import type { OcmePlayerElement } from '@ocme/player-web';
 import type { OcmePlayerState } from '@ocme/player-core';
 import { DEFAULT_PLAYER_CONFIG_V1 as config } from '@ocme/player-schemas/runtime';
 import { followAudience, type PlayerAudienceOptions } from '../src/audience.js';
-import { followEmbedAudience } from '@ocme/player-web/audience';
+import { followEmbedAudience, type EmbedAudienceDecision } from '@ocme/player-web/audience';
 
 const one = 'https://one.example';
 const two = 'https://two.example';
@@ -23,14 +23,28 @@ function channel(origin: string) {
   } as Pick<OcmePlayerState, 'activeChannel' | 'manifest'>;
 }
 
-function fixture(options: PlayerAudienceOptions | null | 'embed' = hero, initial = channel(one)) {
+const playerOrigin = 'https://player.example';
+const scope = { siteId: 'test', deploymentId: 'embed1' };
+function firstParty() {
+  const { signal } = new AbortController();
+  const issuedAtMs = Date.now();
+  return (channelId: string, stationOrigin: string): EmbedAudienceDecision => ({
+    ...scope, channelId, stationOrigin, playerOrigin, signal,
+    consent: 'granted', stationAuthorized: true, issuedAtMs, expiresAtMs: issuedAtMs + 120_000
+  });
+}
+
+function fixture(
+  options: PlayerAudienceOptions | null | 'embed' = hero, initial = channel(one),
+  decision: ((id: string, origin: string) => EmbedAudienceDecision | null) | null = firstParty()
+) {
   const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(null, { status: 202 }));
   vi.stubGlobal('fetch', fetch);
   const messages = () => fetch.mock.calls.map(([url, init]) => ({
     url, ...JSON.parse(String(init!.body))
   }));
   const win = Object.assign(new EventTarget(), { navigator: { doNotTrack: '0', globalPrivacyControl: false } });
-  const doc = Object.assign(new EventTarget(), { defaultView: win, hidden: false });
+  const doc = Object.assign(new EventTarget(), { defaultView: win, hidden: false, location: { origin: playerOrigin } });
   const video = Object.assign(new EventTarget(), { paused: true, readyState: 4, ended: false });
   const events = new Map<string, EventListener>();
   const subscriptions = new Set<() => void>();
@@ -62,7 +76,9 @@ function fixture(options: PlayerAudienceOptions | null | 'embed' = hero, initial
       }
     }
   } as unknown as OcmePlayerElement;
-  const release = options === 'embed' ? followEmbedAudience(player, { stationOrigins: [one, two], preview: false }) :
+  const release = options === 'embed' ? followEmbedAudience(player, {
+    stationOrigins: [one, two], preview: false, authority: decision ? { ...scope, decision } : undefined
+  }) :
     followAudience(player, options ?? undefined);
   const click = (act = 'mute', isTrusted = true) => events.get('click')?.({
     type: 'click', isTrusted, composedPath: () => [{ tagName: 'BUTTON', dataset: { act } }]
@@ -86,6 +102,67 @@ afterEach(() => {
 });
 
 describe('station viewing reports', () => {
+  it('does not infer embed consent from a host, action, or a mismatched grant', () => {
+    expect(fixture('embed', channel(one), null).release).toBeUndefined();
+    const valid = firstParty()(one, one);
+    const decisions: Array<EmbedAudienceDecision | null> = [
+      null, { ...valid, consent: 'unknown' }, { ...valid, consent: 'declined' },
+      { ...valid, stationAuthorized: false }, { ...valid, siteId: 'other' },
+      { ...valid, deploymentId: 'other' }, { ...valid, playerOrigin: two },
+      { ...valid, channelId: 'other' }, { ...valid, stationOrigin: two },
+      { ...valid, issuedAtMs: Date.now() + 1 }, { ...valid, expiresAtMs: Date.now() },
+      { ...valid, expiresAtMs: Date.now() + 300_001 }, { ...valid, signal: AbortSignal.abort() }
+    ];
+    for (const decision of decisions) {
+      const f = fixture('embed', channel(one), () => decision);
+      f.play();
+      f.click();
+      f.release?.();
+      expect(f.messages()).toEqual([]);
+    }
+  });
+
+  it('vetoes the very first request on decision loss and requires a new action', () => {
+    const valid = firstParty()(one, one);
+    let reads = 0;
+    const f = fixture('embed', channel(one), () => {
+      if (++reads === 3) throw Error('authority unavailable');
+      return valid;
+    });
+    f.play();
+    f.click();
+    vi.advanceTimersByTime(31_000);
+    f.play();
+    expect(f.messages()).toEqual([]);
+    f.click();
+    expect(f.messages().map(m => m.event)).toEqual(['start']);
+    f.release?.();
+  });
+
+  it('drops watch time on withdrawal, expiry and decision replacement through pagehide', () => {
+    for (const reason of ['withdraw', 'expiry', 'replace', 'outage', 'switch', 'gpc', 'pagehide']) {
+      const controller = new AbortController();
+      let current: EmbedAudienceDecision | null = {
+        ...firstParty()(one, one), signal: controller.signal,
+        expiresAtMs: Date.now() + (reason === 'expiry' ? 1000 : 120000)
+      };
+      const f = fixture('embed', channel(one), () => current);
+      f.play();
+      f.click();
+      if (reason === 'replace') current = firstParty()(one, one);
+      if (reason === 'outage') current = null;
+      if (reason === 'switch') f.patch(channel(two));
+      if (reason === 'gpc') f.win.navigator.globalPrivacyControl = true;
+      if (reason === 'withdraw' || reason === 'pagehide') controller.abort();
+      if (reason !== 'pagehide') vi.advanceTimersByTime(31_000);
+      if (reason === 'switch') { f.play(); f.click(); }
+      f.win.dispatchEvent(new Event('pagehide'));
+      f.release?.();
+      expect(f.messages().map(m => m.event)).toEqual(reason === 'switch' ? ['start', 'end'] : ['start']);
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  });
+
   it('requires real interaction on a public playing embed and renews intent for a different channel', () => {
     const f = fixture('embed');
     f.play();
