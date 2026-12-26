@@ -64,16 +64,47 @@ export function followAudience(player: OcmePlayerElement, options?: PlayerAudien
   return track(player, surface, options.stationOrigins);
 }
 
+/** Current private decision from the host. Never serialize it in player messages. */
+export interface EmbedAudienceDecision {
+  siteId: string;
+  deploymentId: string;
+  playerOrigin: string;
+  stationOrigin: string;
+  channelId: string;
+  consent: 'granted' | 'declined' | 'unknown';
+  stationAuthorized: boolean;
+  issuedAtMs: number;
+  expiresAtMs: number;
+  /** Stable for one grant. Abort on withdrawal and replace for a new grant. */
+  signal: AbortSignal;
+}
+
+interface EmbedAuthority {
+  siteId: string;
+  deploymentId: string;
+  decision(channelId: string, stationOrigin: string): EmbedAudienceDecision | null;
+}
+
 /** Only an authorized host may install this observer. Public embeds never do. */
 export function followEmbedAudience(
   player: OcmePlayerElement,
-  options: { stationOrigins: readonly string[]; preview: boolean }
+  options: { stationOrigins: readonly string[]; preview: boolean; authority?: EmbedAuthority }
 ) {
-  if (options?.preview !== false || !Array.isArray(options.stationOrigins)) return;
-  return track(player, 'embed', options.stationOrigins);
+  const authority = options?.authority;
+  const ref = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+  if (options?.preview !== false || !Array.isArray(options.stationOrigins) ||
+      !authority || !ref(authority.siteId) || !ref(authority.deploymentId) ||
+      typeof authority.decision !== 'function') return;
+  return track(player, 'embed', options.stationOrigins, {
+    siteId: authority.siteId, deploymentId: authority.deploymentId,
+    decision: authority.decision.bind(authority)
+  });
 }
 
-function track(player: OcmePlayerElement, surface: PlayerAudienceOptions['surface'] | 'embed', origins: readonly string[]) {
+function track(
+  player: OcmePlayerElement, surface: PlayerAudienceOptions['surface'] | 'embed',
+  origins: readonly string[], authority?: EmbedAuthority
+) {
   const trusted = new Set(origins.filter(
     origin => typeof origin === 'string' && normalizeHttpsOrigin(origin) === origin
   ));
@@ -99,6 +130,7 @@ function track(player: OcmePlayerElement, surface: PlayerAudienceOptions['surfac
   let channelId: string | undefined;
   let sessionId: string | undefined;
   let intended = false;
+  let grant: AbortSignal | undefined;
   let expandingUntil = 0;
   let playing = false;
   let inView = typeof IntersectionObserver === 'undefined';
@@ -107,8 +139,33 @@ function track(player: OcmePlayerElement, surface: PlayerAudienceOptions['surfac
   let timer: ReturnType<typeof setInterval> | undefined;
   let idle: ReturnType<typeof setTimeout> | undefined;
 
+  // A gesture signals playback intent only. Check independent permission at
+  // the gesture, while accruing time and again at every network boundary.
+  function permission(): AbortSignal | undefined {
+    if (!authority || !origin || !channelId || optedOut()) return;
+    try {
+      const d = authority.decision(channelId, origin);
+      const now = Date.now();
+      if (d?.consent !== 'granted' || d.stationAuthorized !== true ||
+          d.siteId !== authority.siteId || d.deploymentId !== authority.deploymentId ||
+          d.channelId !== channelId || d.stationOrigin !== origin ||
+          !d.playerOrigin || normalizeHttpsOrigin(d.playerOrigin) !== d.playerOrigin ||
+          d.playerOrigin !== doc.location?.origin ||
+          !Number.isSafeInteger(d.issuedAtMs) || !Number.isSafeInteger(d.expiresAtMs) ||
+          d.issuedAtMs > now || d.expiresAtMs <= now || d.expiresAtMs - d.issuedAtMs > 300_000 ||
+          !(d.signal instanceof AbortSignal) || d.signal.aborted) return;
+      return d.signal;
+    } catch {
+      return;
+    }
+  }
+
+  function allowed() {
+    return surface !== 'embed' || (!!grant && !grant.aborted && permission() === grant);
+  }
+
   function send(event: ViewerEvent) {
-    if (!sessionId || !origin || optedOut()) return;
+    if (!sessionId || !origin || !allowed()) return false;
     const watchDeltaSec = Math.min(75, Math.floor(watched / 1000));
     const delta = event === 'heartbeat' || event === 'end';
     if (delta) watched %= 1000;
@@ -121,6 +178,7 @@ function track(player: OcmePlayerElement, surface: PlayerAudienceOptions['surfac
         })
       }).catch(() => {});
     } catch { /* Reporting never affects playback. */ }
+    return true;
   }
 
   function accrue() {
@@ -128,9 +186,10 @@ function track(player: OcmePlayerElement, surface: PlayerAudienceOptions['surfac
     since = undefined;
   }
 
-  function endSession() {
+  function endSession(silent = false) {
     accrue();
-    send('end');
+    if (!silent) send('end');
+    grant = undefined;
     clearInterval(timer);
     clearTimeout(idle);
     idle = undefined;
@@ -168,6 +227,10 @@ function track(player: OcmePlayerElement, surface: PlayerAudienceOptions['surfac
       intended = expanded && target !== null;
     }
     if (!origin || !intended) return;
+    if (!allowed()) {
+      endSession(true);
+      return;
+    }
     const active = visible(state) && !video.paused && !video.ended && state.isPlaying;
     if (state.error?.fatal) {
       finish();
@@ -184,12 +247,18 @@ function track(player: OcmePlayerElement, surface: PlayerAudienceOptions['surfac
     if (!sessionId) {
       try { sessionId = crypto.randomUUID(); }
       catch { intended = false; return; }
-      send('start');
+      if (!send('start')) {
+        endSession(true);
+        return;
+      }
       timer = setInterval(() => {
         sync();
         if (since === undefined) return;
         accrue();
-        send('heartbeat');
+        if (!send('heartbeat')) {
+          endSession(true);
+          return;
+        }
         since = performance.now();
       }, 30_000);
     }
@@ -211,6 +280,10 @@ function track(player: OcmePlayerElement, surface: PlayerAudienceOptions['surfac
       } else if (video.paused || (action !== 'play' && (!playing || !state.isPlaying))) {
         return;
       }
+      const current = permission();
+      if (grant && grant !== current) endSession(true);
+      if (!current) return;
+      grant = current;
     }
     // A mini can expand before its managed policy and directory arrive.
     if (!origin && surface === 'mini' && action === 'expand-mini' && !state.manifest) {
