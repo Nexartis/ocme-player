@@ -153,13 +153,9 @@
       "additionalProperties": false
     },
     "telemetryEndpoint": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
+      "type": [
+        "string",
+        "null"
       ]
     }
   },
