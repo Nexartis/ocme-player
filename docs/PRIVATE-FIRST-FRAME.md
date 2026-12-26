@@ -1,0 +1,21 @@
+# Private first-frame acceptance
+
+The public Worker has no v2 route, grant issuer or database binding. Its packaged embeds start neither a station observer nor a quality reporter. The existing v1 quality route and station viewer messages cannot prove a v2 first frame. Keep the public Worker, package publication, station activation and private acceptance separate.
+
+## Integration boundaries
+
+Use [the private schema](../apps/embed-edge/private/first-frame.sql) only in a disposable isolated development D1 database. No defaults create a decision. Bind only a private synthetic runner with authenticated first-party authority. Do not attach this database to a public Worker, production traffic or an audience dataset. Discard the database after the authorized trial. No customer data, addresses, URLs with paths, account IDs, session cookies or identity credentials belong here.
+
+Before starting a test, the owner must verify the exact site, deployment, source revision, builds, public live channel, station origin and player origin. Require separate explicit consent, station authorization and current privacy checks. Preassign new random v4 decision, event and attempt IDs to one deliberate tune. Keep these stable through SDK, iframe and embed handoffs. Designate one player surface for the first frame. A switch or new tune needs fresh IDs. Only the owner may write the decision table. Set a lifetime of at most five minutes. Revoke by setting `revoked_ms` and invalidating the host grant. Do not restore or extend a used decision.
+
+Pass the independently authenticated and freshly verified context to [recordFirstFrame](../apps/embed-edge/src/first-frame.ts). The context includes the current opt-out decision. Set `privacyAllowed` only after excluding DNT, GPC, withdrawal and unknown status. Confirm a real presented frame for the selected source before invoking the collector. Pass only `occurredAt` and the strict v2 player measurement as the observation. Never derive these from startup, a play command, a heartbeat, autoplay or an unverified parent message. The collector checks the decision again in the conditional write. The entire startup interval must follow authorization. Ambient, preview, non-player and mismatched observations cannot create a row.
+
+A successful insert returns a server receipt. An identical retry returns the same receipt. A conflicting observation cannot overwrite a prior version. On unavailability the outcome may be unknown. Reauthorize and check the original ID before any retry. Use `readFirstFrame` with fresh scope and explicit owner readback permission in a separate runtime. Compare the receipt and the full event. Denial, expiry or revocation suppresses access. Missing evidence leaves counts unknown.
+
+An owner can correct startup duration only. Advance the decision revision by one and set `corrected_startup_ms` after the prior receipt exists. Resubmit the same frame with the approved duration and fresh owner context. Old versions stay in the isolated evidence store. A duration placing startup before authorization is rejected before the revision changes. The prior receipt remains current until a valid correction or withdrawal. During a pending correction there is no current readable frame. Reconcile the latest version by event ID with one first frame per attempt. Never add receipt rows to derive audience counts.
+
+## Optional embed station observer
+
+`followEmbedAudience` requires a private host authority in addition to trusted station origins and confirmed non-preview playback. Existing callers without authority remain silent. Supply the pinned site and deployment and a synchronous `decision(channelId, stationOrigin)` reading current verified owner state. Bind the player origin to the actual document. Return null when uncertain. Use one stable AbortSignal per decision, abort it on withdrawal, and require a fresh gesture after replacement. Keep grants out of cacheable markup, public bootstrap, parent commands and URLs. The signal and grant metadata never enter the legacy payload.
+
+This host check cannot authorize station ingestion. Keep the observer disconnected until the station independently enforces current authority. The private trial does not publish an SDK, enable station collection, prove live Analytics Engine readback or establish audience, airplay or settlement.
