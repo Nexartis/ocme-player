@@ -5,7 +5,7 @@ import {
   isPublicHostname,
   isSafeLocalRelativeAsset,
   isSafeRasterUrl,
-  isValidChannelSlug,
+  CHANNEL_SLUG_PATTERN,
   isValidOcmeDid,
   normalizeHttpsOrigin,
   normalizeHttpsUrl
@@ -27,17 +27,19 @@ export const OpaqueHex6Schema = z
   .string()
   .refine((v) => isOpaqueHex6(v), 'Must be an opaque #RRGGBB hex color');
 
+const ChannelSlugSchema = z.string().min(1).max(80).regex(new RegExp(CHANNEL_SLUG_PATTERN));
+
 export const OcmeChannelV2Schema = z
   .object({
     id: z.string().min(1).max(128),
     name: z.string().min(1).max(160),
     shortName: z.string().min(1).max(40),
-    slug: z.string().refine(isValidChannelSlug).nullable(),
+    slug: ChannelSlugSchema.nullable(),
     tagline: z.string().max(200),
     description: z.string().max(500).optional(),
     channelNumber: z.number().int().min(0).max(999_999),
     displayNumber: z.string().min(1).max(24),
-    sortOrder: z.number().int(),
+    sortOrder: z.number().int().min(0),
     directoryVisibility: z.enum(['public', 'coming_soon', 'unlisted', 'hidden']),
     status: z.string().max(32).optional(),
     category: z.string().max(64).nullable().optional(),
@@ -115,7 +117,7 @@ export const OcmeChannelDirectoryResponseV2Schema = z.object({
     .array(
       z.object({
         channelNumber: z.number().int().min(1).max(999_999),
-        slug: z.string().refine(isValidChannelSlug).optional(),
+        slug: ChannelSlugSchema.optional(),
         label: z.string().max(120).optional(),
         reason: z.string().max(200).optional(),
         reservedFor: z.string().max(120).optional(),
@@ -177,7 +179,7 @@ export const OcmePlaybackManifestV1Schema = z.object({
   authStrategy: z.enum(['public', 'omarchy-sentinel-session', 'cookie-session']),
   status: z.enum(['live', 'vod', 'offline', 'coming_soon', 'preparing']),
   channelNumber: z.number().int().min(1).max(999_999).optional(),
-  slug: z.string().refine(isValidChannelSlug).optional(),
+  slug: ChannelSlugSchema.optional(),
   title: z.string().min(1).max(200),
   subtitle: z.string().max(200).optional(),
   sources: z
