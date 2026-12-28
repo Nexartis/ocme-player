@@ -7,8 +7,26 @@ let request: AbortController | undefined;
 let timer: ReturnType<typeof setInterval> | undefined;
 let previous: OcmePlayerConfigV1 | undefined;
 
+// World listens to the managed player poll. Never renew an old grant on a
+// new subscription or carry a stale grant through a failed refresh.
+type WorldListener = (policy: unknown, expiresAt: number) => void;
+const worldListeners = new Set<WorldListener>();
+let invitation: { policy: unknown; expiresAt: number } | undefined;
+
+function notifyWorld(listener: WorldListener) {
+  try { listener(invitation?.policy, invitation?.expiresAt ?? 0); }
+  catch { /* A host action must never affect the playback policy. */ }
+}
+
+export function watchWorldPolicy(listener: WorldListener) {
+  worldListeners.add(listener);
+  notifyWorld(listener);
+  return () => { worldListeners.delete(listener); };
+}
+
 async function refresh() {
   if (request || !watchers.size) return;
+  let nextInvitation: typeof invitation;
   const current = request = new AbortController();
   const timeout = setTimeout(() => current.abort(), 4000);
   try {
@@ -32,6 +50,17 @@ async function refresh() {
         if (!previous.features[feature] && typeof data.features?.[feature] !== 'boolean') return;
       }
     }
+    if (data.worldPortal?.schemaVersion === 1 && Array.isArray(data.worldPortal.channels) &&
+        data.worldPortal.channels.length === 1 && data.worldPortal.channels[0] === 1 &&
+        Array.isArray(data.killSwitch.disabledChannels) && Array.isArray(data.killSwitch.disabledWorks) &&
+        !parsed.killSwitch.global) {
+      nextInvitation = {
+        policy: { schemaVersion: 1, worldPortal: { schemaVersion: 1, channels: [1] },
+          killSwitch: { ...parsed.killSwitch, disabledChannels: [...(parsed.killSwitch.disabledChannels ?? [])],
+            disabledWorks: [...(parsed.killSwitch.disabledWorks ?? [])] } },
+        expiresAt: Date.now() + 40_000
+      };
+    }
     previous = parsed;
     for (const notify of watchers) notify(previous);
   } catch {
@@ -41,7 +70,11 @@ async function refresh() {
     // A later outage never releases an already-observed stop.
     if (!previous && request === current) for (const notify of watchers) notify(undefined);
     clearTimeout(timeout);
-    if (request === current) request = undefined;
+    if (request === current) {
+      request = undefined;
+      invitation = nextInvitation;
+      for (const listener of worldListeners) notifyWorld(listener);
+    }
   }
 }
 
@@ -58,6 +91,8 @@ export function watchPolicy(notify: Listener) {
   return () => {
     watchers.delete(notify);
     if (watchers.size === 0) {
+      invitation = undefined;
+      for (const listener of worldListeners) notifyWorld(listener);
       clearInterval(timer);
       timer = undefined;
       request?.abort();
