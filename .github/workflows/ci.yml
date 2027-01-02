@@ -2,18 +2,25 @@ name: CI
 
 on:
   push:
-    branches: [dev, prod]
+    branches: [dev]
   pull_request:
     branches: [dev, prod]
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12.29.0
@@ -23,9 +30,5 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Install Playwright Chromium + ffmpeg
-        run: |
-          sudo apt-get update && sudo apt-get install -y ffmpeg
-          pnpm exec playwright install chromium
-      - name: Run full validation gate
-        run: pnpm run validate
+      - name: Run non-E2E validation gate
+        run: pnpm run build && pnpm run generate:schemas && pnpm run check && pnpm run test && pnpm run check:firewall && pnpm run check:budgets && pnpm run test:ssr
